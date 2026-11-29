@@ -335,6 +335,8 @@ class Terminal:
 
 
 def main():
+    # Project sessions: never read or write the real state directory.
+    os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="cobalt-smoke-state-")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", default=str(
         Path(__file__).resolve().parents[1] / "_build/default/bin/cobalt.exe"))

@@ -441,6 +441,8 @@ def run(smoke):
 
 
 def main():
+    # Project sessions: never read or write the real state directory.
+    os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="cobalt-smoke-state-")
     binary = Path(sys.argv[1] if len(sys.argv) > 1
                   else ROOT / "_build/default/bin/cobalt.exe").resolve()
     if not shutil.which("tmux"):

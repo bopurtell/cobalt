@@ -12,6 +12,9 @@ let line_numbers = ref false
 let relative_line_numbers = ref false
 let startup_workspace = ref false
 let startup_silver_overview = ref true
+let startup_layout = ref None
+let silver_auto_connect = ref false
+let restore_session = ref true
 let theme = ref "vim-classic"
 let completion_colors = ref []
 
@@ -42,6 +45,73 @@ module View = struct
   let set_relative_line_numbers value = relative_line_numbers := value
   let set_startup_workspace value = startup_workspace := value
   let set_startup_silver_overview value = startup_silver_overview := value
+  let set_startup_layout (value : [ `Default | `Silver ]) = startup_layout := Some value
+end
+
+module Silver = struct
+  let set_auto_connect value = silver_auto_connect := value
+end
+
+module Session = struct
+  let set_restore value = restore_session := value
+end
+
+(* The project root is delivered at execution time as the helper's second
+   argument (never compiled in), already canonicalized by the editor. The helper's
+   working directory is a temporary directory, so nothing here uses it as a root. *)
+module Project = struct
+  let root () =
+    if Array.length Sys.argv > 2 && Sys.argv.(2) <> "" && not (Filename.is_relative Sys.argv.(2))
+    then Some Sys.argv.(2) else None
+
+  let name () = Option.map Filename.basename (root ())
+
+  let has_marker marker =
+    match root () with
+    | None -> false
+    | Some root ->
+      marker <> "" && marker <> "." && marker <> ".."
+      && not (String.contains marker '/')
+      && Sys.file_exists (Filename.concat root marker)
+
+  (* Lexical normalization: collapse empty and "." segments, resolve "..". *)
+  let normalize path =
+    let segments = String.split_on_char '/' path in
+    let rec loop acc = function
+      | [] -> List.rev acc
+      | ("" | ".") :: rest -> loop acc rest
+      | ".." :: rest -> loop (match acc with [] -> [] | _ :: acc -> acc) rest
+      | segment :: rest -> loop (segment :: acc) rest
+    in
+    "/" ^ String.concat "/" (loop [] segments)
+
+  (* Stdlib has no realpath; for an existing directory, the kernel's physical
+     working directory after chdir is its canonical path. *)
+  let canonical path =
+    let path = normalize path in
+    match Sys.is_directory path with
+    | false | exception Sys_error _ -> path
+    | true ->
+      let previous = Sys.getcwd () in
+      (match Sys.chdir path with
+       | exception Sys_error _ -> path
+       | () ->
+         let resolved = try Sys.getcwd () with Sys_error _ -> path in
+         (try Sys.chdir previous with Sys_error _ -> ());
+         resolved)
+
+  let at_or_below ~root prefix =
+    prefix = "/" || root = prefix
+    || (String.length root > String.length prefix
+        && String.sub root 0 (String.length prefix) = prefix
+        && root.[String.length prefix] = '/')
+
+  let under path =
+    match root () with
+    | None -> false
+    | Some root ->
+      (not (Filename.is_relative path))
+      && (at_or_below ~root (canonical path) || at_or_below ~root (normalize path))
 end
 
 module File_picker = struct
@@ -115,7 +185,7 @@ let write_result path =
   let number n = line (string_of_int n) in
   let operations = List.rev !(Snippets.operations) in
   if List.length operations > 1000 then invalid_arg "snippets exceeds 1000 operations";
-  line "COBALT_SETTINGS_7";
+  line "COBALT_SETTINGS_8";
   List.iter (fun value -> line (string_of_bool value)) [!enabled; !ghost_preview];
   number !min_prefix_chars;
   List.iter (fun value -> line (string_of_bool value)) [!prefer_local_snippets; !line_numbers];
@@ -149,6 +219,10 @@ let write_result path =
   number !(File_picker.max_total_path_bytes);
   line (string_of_bool !startup_workspace);
   line (string_of_bool !startup_silver_overview);
+  line (match !startup_layout with
+    | None -> "none" | Some `Default -> "default" | Some `Silver -> "silver");
+  line (string_of_bool !silver_auto_connect);
+  line (string_of_bool !restore_session);
   let channel = open_out_bin path in
   Fun.protect ~finally:(fun () -> close_out channel) (fun () ->
     output_string channel (Buffer.contents buffer))

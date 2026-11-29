@@ -423,6 +423,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="cobalt-mouse-cli-") as temporary:
         root = Path(temporary)
         env = dict(os.environ, HOME=temporary, XDG_CONFIG_HOME=str(root / "config"),
+                   XDG_STATE_HOME=str(root / "state"),
                    TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8")
         test(binary, root, env)
         test_toggle(binary, root, env)

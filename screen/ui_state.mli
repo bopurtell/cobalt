@@ -186,6 +186,12 @@ val with_silver_stage : t -> Silver_stage_tile.Snapshot.t -> t
     ready stage, without overriding an existing stale/withdrawn stage. *)
 val with_selected_silver_flow : t -> Silver_stage_tile.Snapshot.t -> t
 val with_silver_connection : t -> project_root:string -> t
+
+(** Offer **Silver: Reconnect (auto)** for [project_root]. Executing it records one
+    request, drained by [take_silver_auto_connect]. *)
+val with_silver_auto_connect : t -> project_root:string -> t
+
+val take_silver_auto_connect : t -> t * string option
 val silver_status : t -> Status_field.Silver.t option
 val with_silver_status : t -> Status_field.Silver.t option -> t
 val receive_silver_connections : t -> generation:int -> Silver_overview_tile.Connection.lookup -> t
@@ -345,6 +351,78 @@ val buffers_in_status : t -> width:int -> height:int -> bool
 val zen : t -> bool
 val bare : t -> bool
 val presentation : t -> Presentation.t
+
+(** {2 Project session layout}
+
+    Export and import of the workspace arrangement for
+    {!Cobalt_app.Project_session.Layout}. Tile names are {!Cobalt_tile.View_id}
+    strings: ["status"] for the Status tile and each registered view's id
+    (["problems"], ["history"], ["silver-overview"], ["silver-stage"],
+    ["silver-kickoff"], ["vcs"], ...). Editor panes, file and view tabs, Tile Terms
+    and directory buffers are never tiles here.
+
+    Change detection: the snapshot is cheap (no geometry), so callers detect a layout
+    change by comparing successive {!layout_snapshot}s with
+    [Project_session.Layout.equal]; there is no generation counter. *)
+
+(** The last layout preset applied (palette [Layout: Default] / [Layout: Silver]);
+    [None] until one is. Later manual tile, presentation or status changes keep it:
+    restore applies it first and the recorded tiles on top. *)
+val last_layout : t -> View_command.Layout.t option
+
+(** Apply configuration's startup layout preset through the palette's path without
+    its notice, then return to the presentation held before (Zen, Workspace or Bare,
+    through the usual toggles). Unchanged when hosted, or for Silver when
+    [Layout: Silver] is unavailable (no Silver adapter): startup proceeds normally. *)
+val apply_startup_layout : t -> width:int -> height:int -> View_command.Layout.t -> t
+
+(** What the user sees: the current presentation (Bare's own return presentation is
+    not recorded), {!last_layout}, the sorted visible tiles, and whether the side
+    directory browser is presented and not hidden. A tile is visible when Workspace
+    presentation would show it: Status when enabled and not hidden; a registered view
+    placed in the band or the split and not hidden. This ignores Zen and Bare (which
+    suppress the band) and the screen size, so a Zen snapshot remembers its band. *)
+val layout_snapshot : t -> Cobalt_app.Project_session.Layout.t
+
+(** Restore a {!layout_snapshot}, in order: apply its preset through the palette's
+    path without its notice (skipped when hosted, or for Silver when
+    [Layout: Silver] is unavailable); make the visible tiles exactly the installed
+    ones it names (unknown or uninstalled names ignored; a shown view goes where it
+    opens, or the band when that is a tab or an occupied split); when
+    [directory_side], show the side directory browser as [Directory_side] does if it
+    is not shown already (a [false] leaves any directory presentation alone); then
+    reach its presentation through the Zen/Bare toggles, so leaving a restored Bare
+    returns to the presentation before it (Workspace after a preset).
+
+    Emits no notice, keeps buffers, the active buffer and editor input focus (focus
+    may move from a view to the document). Never raises: on an unexpected exception
+    the state is returned unchanged. *)
+val restore_layout
+  :  t
+  -> width:int
+  -> height:int
+  -> Cobalt_app.Project_session.Layout.t
+  -> t
+
+(** {!Cobalt_app.Session.restore_buffers} on this state's session, adopted as any
+    session change is (a major directory presentation gives way to a restored file). *)
+val restore_buffers
+  :  t
+  -> width:int
+  -> height:int
+  -> root:string
+  -> Cobalt_app.Project_session.Buffers.t
+  -> t * Cobalt_app.Session.Restored.t
+
+(** Post a transient notification (kept in history unless [history] is false), as
+    editor and layout feedback is. *)
+val notify
+  :  ?history:bool
+  -> t
+  -> source:string
+  -> severity:Cobalt_error.Error.Severity.t
+  -> string
+  -> t
 
 (** The registered views and their placements. *)
 val views : t -> View_registry.t

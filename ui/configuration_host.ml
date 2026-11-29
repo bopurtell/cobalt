@@ -46,7 +46,9 @@ let rec launch t =
   | _ -> ()
 ;;
 
-let create ?(load = fun () -> Cobalt_config_runtime.Loader.load ()) () =
+let create ?project_root ?load () =
+  let load = Option.value load ~default:(fun () ->
+    Cobalt_config_runtime.Loader.load ?project_root ()) in
   { load; latest = 0; pending = None; active = false; finished = None; stopped = false
   ; reply = None; changed = Ivar.create () }
 ;;

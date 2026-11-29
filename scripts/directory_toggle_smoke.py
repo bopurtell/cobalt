@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real frontend main-directory toggles, checked against the rendered tmux screen."""
+import os
 import shlex
 import subprocess
 import sys
@@ -9,6 +10,8 @@ from pathlib import Path
 
 
 def main():
+    # Project sessions: never read or write the real state directory.
+    os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="cobalt-smoke-state-")
     executable = Path(sys.argv[1] if len(sys.argv) > 1 else
                       Path(__file__).resolve().parents[1] / "_build/default/bin/cobalt.exe").resolve()
     root = Path(tempfile.mkdtemp(prefix="directory-toggle-", dir="/tmp"))

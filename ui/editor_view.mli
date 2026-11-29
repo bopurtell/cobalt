@@ -200,5 +200,15 @@ val run
   -> ?source:Cobalt_source.Source.t
    -> ?vcs:Vcs_host.t
    -> ?open_location_listener:open_location_listener
+   -> ?project_session:Project_session_host.t
+        (** Standalone project session: restored before the first frame when its
+            [restore_at_startup], checkpointed while running, written after a
+            successful quit (and at process shutdown), and offered in the palette.
+            Without it, no session file is read or written. *)
+   -> ?silver_project_root:string
+        (** Canonical project root for Silver auto-connect. With an adapter host
+            that has no explicit binding, offers **Silver: Reconnect (auto)** and,
+            when the startup configuration sets [silver_auto_connect], runs one
+            auto-connect after the UI is mounted. *)
    -> Cobalt_app.Controller.t
    -> unit Async.Deferred.Or_error.t

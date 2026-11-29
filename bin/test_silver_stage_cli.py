@@ -20,6 +20,7 @@ def test(fixture, binary, stub):
         journal = root / "submitted"
         release = root / "release"
         env = dict(os.environ, HOME=temporary, XDG_CONFIG_HOME=temporary, XDG_RUNTIME_DIR=temporary,
+                   XDG_STATE_HOME=os.path.join(temporary, "state"),
                    TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8",
                    COBALT_STAGE_FIXTURE_JOURNAL=str(journal), COBALT_STAGE_FIXTURE_RELEASE=str(release))
         requests = []
@@ -152,6 +153,7 @@ def test_observation(fixture):
         release = root / "release"
         release.touch()
         env = dict(os.environ, HOME=temporary, XDG_CONFIG_HOME=temporary, XDG_RUNTIME_DIR=temporary,
+                   XDG_STATE_HOME=os.path.join(temporary, "state"),
                    TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8",
                    COBALT_STAGE_FIXTURE_JOURNAL=str(journal), COBALT_STAGE_FIXTURE_RELEASE=str(release))
         requests, attempts = [], []

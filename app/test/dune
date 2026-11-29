@@ -1,5 +1,8 @@
 (library
  (name cobalt_app_test)
- (libraries cobalt_app cobalt_core cobalt_input core core_unix)
- (inline_tests)
+ (libraries cobalt_app cobalt_core cobalt_input core core_unix core_unix.filename_unix core_unix.sys_unix)
+ ; See core/dune for why this flag is needed.
+ (inline_tests
+  (flags
+   (:standard -source-tree-root .)))
  (preprocess (pps ppx_jane)))

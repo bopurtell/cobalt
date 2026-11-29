@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -235,6 +236,79 @@ def bound_but_unavailable(binary, file, env, project):
     assert file.read_text(encoding="utf-8") == original
 
 
+def project_rules(binary, env, root, config):
+    """Phase 2: config.ml rules keyed on the project root (Cobalt_config.Project)."""
+    marked, plain = root / "asic", root / "plain"
+    for project in (marked, plain):
+        project.mkdir()
+        (project / "dune-project").write_text("(lang dune 3.0)\n", encoding="utf-8")
+        (project / "doc.txt").write_text(ORIGINAL, encoding="utf-8")
+    # Silver's project configuration directory marks an ASIC project.
+    (marked / ".silver").mkdir()
+    source = ("open Cobalt_config\nlet () =\n  View.set_startup_workspace true;\n"
+              "  if Project.has_marker \".silver\" then View.set_startup_layout `Silver\n")
+    config.write_text(source, encoding="utf-8")
+    with terminal([binary, "--no-lsp", str(marked / "doc.txt")], env) as (tty, before):
+        workspace(tty, "marked project starts in Layout: Silver", silver=True,
+                  marker=FIRST_LINE, offset=0)
+        command(tty, "Layout: Default")
+        workspace(tty, "Layout: Default from the configured Silver start",
+                  marker=FIRST_LINE, offset=0)
+        command(tty, "Reload configuration")
+        workspace(tty, "reload with a project rule does not rearrange the layout",
+                  marker=FIRST_LINE, offset=0, extra=("Configuration reloaded",))
+        tty.send(b" q")
+        tty.finish(before)
+    with terminal([binary, "--no-lsp", str(plain / "doc.txt")], env) as (tty, before):
+        workspace(tty, "unmarked project starts in the normal layout", marker=FIRST_LINE, offset=0)
+        tty.send(b" q")
+        tty.finish(before)
+    with terminal([binary, "--no-lsp", "--bare", str(marked / "doc.txt")], env) as (tty, before):
+        tty.see(FIRST_LINE)
+        assert not any(tile(tty.text, name) for name in ("Status", "Problems", *SILVER)), tty.text
+        tty.send(b" vB")
+        workspace(tty, "--bare wins; leaving Bare shows the configured Silver band",
+                  silver=True, marker=FIRST_LINE, offset=0)
+        tty.send(b" q")
+        tty.finish(before)
+
+    # The preset arranges tiles only: without startup_workspace the start is Zen, and
+    # --workspace still chooses the presentation.
+    config.write_text("open Cobalt_config\nlet () =\n"
+                      "  if Project.has_marker \".silver\" then View.set_startup_layout `Silver\n",
+                      encoding="utf-8")
+    with terminal([binary, "--no-lsp", str(marked / "doc.txt")], env) as (tty, before):
+        workspace(tty, "configured Silver layout under the default Zen", zen=True,
+                  marker=FIRST_LINE, offset=0)
+        tty.send(b" vz")
+        workspace(tty, "leaving Zen shows the Silver band", silver=True, marker=FIRST_LINE, offset=0)
+        tty.send(b" q")
+        tty.finish(before)
+    with terminal([binary, "--no-lsp", "--workspace", str(marked / "doc.txt")], env) as (tty, before):
+        workspace(tty, "--workspace wins over Zen with the configured band", silver=True,
+                  marker=FIRST_LINE, offset=0)
+        tty.send(b" q")
+        tty.finish(before)
+
+    # A restored session layout beats the configured startup layout.
+    canonical = os.path.realpath(marked)
+    key = hashlib.md5(canonical.encode()).hexdigest()[:16]
+    session = Path(env["XDG_STATE_HOME"]) / "cobalt" / "sessions" / f"{key}.sexp"
+    session.parent.mkdir(parents=True, exist_ok=True)
+    session.write_text(
+        f"((version 1) (root {canonical}) (saved_at \"2026-11-29 12:00:00Z\")"
+        " (buffers ((tabs (((path doc.txt) (line 1) (column 1)))) (active (0)) (split ())))"
+        " (layout (((presentation Workspace) (preset (Default))"
+        " (visible_tiles (problems status)) (directory_side false))))"
+        " (silver_binding ()))\n", encoding="utf-8")
+    with terminal([binary, "--no-lsp", str(marked)], env) as (tty, before):
+        workspace(tty, "restored Default session layout beats startup_layout Silver",
+                  overview=False, marker=FIRST_LINE, offset=0)
+        tty.send(b" q")
+        tty.finish(before)
+    config.unlink()
+
+
 def main():
     binary = str(Path(sys.argv[1]).resolve(strict=True))
     EVIDENCE_PARENT.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -254,7 +328,8 @@ def main():
         config.parent.mkdir(parents=True)
         configured_startup(binary, file, env, config)
         bound_but_unavailable(binary, file, env, project)
-    print("Workspace presets CLI: configured startup, live palette, Zen, focus, dirty editor, and read-only Silver binding")
+        project_rules(binary, env, root, config)
+    print("Workspace presets CLI: configured startup, live palette, Zen, focus, dirty editor, and read-only Silver binding, and project rules")
 
 
 if __name__ == "__main__":

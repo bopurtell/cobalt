@@ -21,11 +21,17 @@ let to_transport_failure : Session_location.failure -> Main_location.failure = f
   | Invalid_position error -> Invalid_position error
 ;;
 
-let command ~document_decorations ~silver_overview =
+let command ?(project_sessions = true) ~document_decorations ~silver_overview () =
   Command.async
     ~summary:"Edit UTF-8, LF files and directory workspaces"
     ~readme:(fun () ->
-       "Directory PATH opens an editable directory buffer (including cobalt .): Enter opens, \
+       "PATH defaults to the current directory (cobalt is cobalt .).\n\
+         A directory PATH restores the project's last session: file tabs, cursors, split and\n\
+         layout, saved on quit and every few seconds of changes under\n\
+         $XDG_STATE_HOME/cobalt/sessions (unsaved text is never stored). A FILE PATH or\n\
+         --no-restore starts fresh but still saves. Palette: Session: Restore last session,\n\
+         Session: Forget this project's session. The project is the nearest .git or dune-project.\n\
+        Directory PATH opens an editable directory buffer (including cobalt .): Enter opens, \
          - goes to the parent, Space o toggles file/directory, Space r refreshes.\n\
          Files stay open in tabs: Space b n/p switches, b c closes, b C discards.\n\
          Space b t/s shows buffers in the top strip/status rows (also --buffers top/status).\n\
@@ -86,7 +92,9 @@ let command ~document_decorations ~silver_overview =
             binding (when built with the adapter); --silver-run watches a specific attempt.\n\
             The editor's current buffer does not change the binding. Space v S\n\
            shows/closes it; Space v U focuses it (j/k scroll, r refresh, Escape returns).")
-    (let%map_open.Command path = anon (maybe ("PATH" %: Filename_unix.arg_type))
+    (let%map_open.Command path = anon (maybe_with_default "." ("PATH" %: Filename_unix.arg_type))
+      and no_restore = flag "--no-restore" no_arg
+        ~doc:" Do not restore this project's last session (it is still saved on quit)"
       and list_themes = flag "--list-themes" no_arg
         ~doc:" List theme IDs, titles and dark/light kinds without opening the editor"
        and main_editor = flag "--main-editor" no_arg
@@ -179,13 +187,6 @@ let command ~document_decorations ~silver_overview =
               (match Cobalt_theme.Theme.kind theme with Dark -> "dark" | Light -> "light"));
           return ())
          else
-         let%bind path = match path with
-           | Some path -> return path
-            | None when Option.is_some silver_binding ->
-             fail (Error.of_string "Silver overview requires an editor startup PATH")
-           | None when main_editor ->
-             fail (Error.of_string "--main-editor requires an editor startup PATH")
-           | None -> fail (Error.of_string "PATH is required when editing (use --list-themes to list themes)") in
         if not (Core_unix.isatty Core_unix.stdin)
        then fail (Error.of_string "standard input is not a terminal")
        else (
@@ -194,6 +195,30 @@ let command ~document_decorations ~silver_overview =
          with
          | Error error -> fail error
           | Ok controller ->
+            (* Standalone launches only: never --main-editor, and never test
+               fixtures (which pass [~project_sessions:false]). Only a directory
+               startup restores; every standalone launch saves. *)
+            (* One canonical root per launch (Phase 1's session key): configuration
+               rules see it through [Cobalt_config.Project] at startup and on every
+               reload. Also passed for --main-editor and fixtures; only hosted
+               embeddings (no CLI) load configuration without a root. *)
+            let project_root = Cobalt_app.Project_session.project_root path in
+            let configuration = Cobalt_ui.Configuration_host.create ~project_root () in
+            let project_session =
+              if main_editor || not project_sessions then None
+              else
+                Option.map (Cobalt_app.Project_session.state_dir ~getenv:Sys.getenv)
+                  ~f:(fun state_dir ->
+                    let directory = Cobalt_app.Controller.Kind.equal
+                      (Cobalt_app.Controller.kind controller) Directory in
+                    Cobalt_ui.Project_session_host.create ~state_dir
+                      ~root:project_root
+                      ~restore_at_startup:(directory && not no_restore)
+                      ?presentation:(if bare then Some Bare
+                        else if workspace || Option.is_some silver_binding then Some Workspace
+                        else None)
+                      ~silver_overview:(Option.is_some silver_binding) ())
+            in
             let controller = if demo_problems
               then Cobalt_app.Demo_problems.install controller else controller in
             let controller = if demo_diagnostics
@@ -235,15 +260,17 @@ let command ~document_decorations ~silver_overview =
               Core_unix.stdin ~mode:TCSANOW;
                 let silver_overview = Option.map silver_overview ~f:(fun factory ->
                   factory ~test_default:silver_test_default silver_binding) in
-               (match%bind Cobalt_ui.Editor_view.run ~document_decorations
+               (match%bind Cobalt_ui.Editor_view.run ~configuration ~document_decorations
                     ~document_decorations_enabled:markdown ~smear_enabled ~mouse:(not no_mouse)
                     ~zen:(not workspace && Option.is_none silver_binding)
                     ~force_startup_silver_overview:(Option.is_some silver_binding)
-                  ~bare ?theme ~buffer_presentation ?report ?silver_overview ?source ~vcs ?open_location_listener controller with
+                  ~bare ?theme ~buffer_presentation ?report ?silver_overview ?source ~vcs ?open_location_listener ?project_session
+                  ?silver_project_root:(Option.some_if (Option.is_none silver_binding) project_root)
+                  controller with
             | Ok () -> return ()
             | Error error -> fail error)))
 ;;
 
-let run ~document_decorations ~silver_overview =
-  Command_unix.run (command ~document_decorations ~silver_overview)
+let run ?project_sessions ~document_decorations ~silver_overview () =
+  Command_unix.run (command ?project_sessions ~document_decorations ~silver_overview ())
 ;;

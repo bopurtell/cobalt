@@ -375,6 +375,22 @@ let main () =
     check (Array.is_empty (Stdlib.Sys.readdir busy)) "busy cache published without a lock";
     check (not (List.exists (Array.to_list (Stdlib.Sys.readdir cache_dir))
       ~f:(String.is_prefix ~prefix:".pending-"))) "staging directory leaked";
+    (* One compiled entry serves every project: the root is an execution argument,
+       not compiled in and not in the key. *)
+    Out_channel.write_all path ~data:"let () = Cobalt_config.Theme.set (match Cobalt_config.Project.root () with Some r -> r | None -> \"none\")\n";
+    let rooted project_root =
+      Loader.For_testing.load ?project_root ~path ~compiler ~cache_dir () in
+    let before = count counter in
+    let%bind first = rooted (Some "/projects/one") in
+    check (count counter = before + 1) "rooted cold load did not compile once";
+    let entries = Array.length (Stdlib.Sys.readdir cache_dir) in
+    let%bind second = rooted (Some "/projects/two") in
+    let%bind rootless = rooted None in
+    check (String.equal (ok first).theme "/projects/one"
+           && String.equal (ok second).theme "/projects/two"
+           && String.equal (ok rootless).theme "none") "project root not delivered per execution";
+    check (count counter = before + 1 && Array.length (Stdlib.Sys.readdir cache_dir) = entries)
+      "project root changed the compiled cache entry";
     printf "compiled cache tests passed; cold %.2f ms, warm %.2f ms (%.2fx)\n%!"
       cold_ms warm_ms (cold_ms /. warm_ms);
     return ())

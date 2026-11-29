@@ -8,6 +8,32 @@ module Test_action = Tile.Test_action
 module Stage = Silver_stage_tile
 module Connection = Tile.Connection
 
+module Auto_connect = struct
+  type outcome =
+    | Connected of { name : string; project_root : string }
+    | Ambiguous of int
+    | No_share of { error : string option }
+    | Failed of string
+    | Already_bound
+    | Superseded
+  [@@deriving sexp_of, equal]
+
+  let notice : outcome -> (Cobalt_error.Error.Severity.t * string * bool) option = function
+    | Connected { name; _ } -> Some (Info, sprintf "Silver: connected to %s (auto)" name, true)
+    | Ambiguous count ->
+      Some (Info, sprintf "Silver: %d shares for this project; choose one with Silver: Discover/Connect…"
+                    count, true)
+    | No_share { error } ->
+      let text = "No Silver share for this project; open Share with Cobalt… in Silver" in
+      Some (Info, Option.value_map error ~default:text ~f:(fun error -> text ^ " (" ^ error ^ ")"),
+            false)
+    | Failed reason -> Some (Warning, "Silver auto-connect failed: " ^ reason, true)
+    | Already_bound ->
+      Some (Info, "Silver is already connected; use Silver: Discover/Connect… to switch", false)
+    | Superseded -> None
+  ;;
+end
+
 type binding =
   { endpoint : string
   ; project_root : string
@@ -35,6 +61,7 @@ type t =
   ; await_change : after:int -> unit Async.Deferred.t
   ; shutdown : unit -> unit
   ; kickoff : Silver_kickoff_host.t option
+  ; auto_connect : (project_root:string -> Auto_connect.outcome Async.Deferred.t) option
   }
 
 type factory = (test_default:(string * string option) option -> binding option -> t) option

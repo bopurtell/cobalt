@@ -280,6 +280,8 @@ type t =
   ; silver_connecting : int option
   ; silver_connection_generation : int
   ; silver_project_root : string option
+  ; silver_auto_root : string option
+  ; silver_auto_requested : bool
   ; silver_status : Status_field.Silver.t option
   ; silver_test : Silver_overview_tile.Test_action.t
   ; palette_silver_test : Silver_overview_tile.Test_action.t option
@@ -301,6 +303,8 @@ type t =
   ; host_commands : Cobalt_palette.Catalog.Host_command.t list
   ; hosted_silver_navigation : bool
   ; standalone_layouts : bool
+  ; last_layout : View_command.Layout.t option
+  (** The last preset {!apply_layout} applied, kept by later manual tile changes. *)
   ; host_command_requests : string list
   ; terminal_requests : (int * Cobalt_terminal.Model.request) list (** Newest first, stamped at enqueue. *)
   ; terminal_return : View_id.t
@@ -523,6 +527,8 @@ let create
    ; silver_connecting = None
    ; silver_connection_generation = 0
    ; silver_project_root = None
+   ; silver_auto_root = None
+   ; silver_auto_requested = false
    ; silver_status = None
    ; silver_test = Unavailable "No Silver project is bound"
    ; palette_silver_test = None
@@ -544,6 +550,7 @@ let create
   ; host_commands = []
   ; hosted_silver_navigation = false
   ; standalone_layouts
+  ; last_layout = None
   ; host_command_requests = []
   ; terminal_requests = []
   ; terminal_return = document_id
@@ -2407,6 +2414,21 @@ let silver_connect_entry =
 ;;
 
 let with_silver_connection t ~project_root = { t with silver_project_root = Some project_root }
+
+let silver_reconnect_id = "silver.reconnect-auto"
+
+let silver_reconnect_entry =
+  Cobalt_palette.Catalog.Entry.create_host ~id:silver_reconnect_id
+    ~title:"Silver: Reconnect (auto)" ~aliases:[ "silver reconnect"; "silver auto" ] ()
+;;
+
+let with_silver_auto_connect t ~project_root = { t with silver_auto_root = Some project_root }
+
+let take_silver_auto_connect t =
+  match t.silver_auto_requested, t.silver_auto_root with
+  | true, Some root -> { t with silver_auto_requested = false }, Some root
+  | _ -> t, None
+;;
 
 let silver_status t = t.silver_status
 
@@ -4480,7 +4502,8 @@ let open_palette t ~width ~height =
             @ Silver_kickoff_tile.palette_entries
                 ~installed:(View_registry.installed t.views Silver_kickoff_tile.id)
                 ~review_installed:(View_registry.installed t.views Silver_kickoff_tile.review_id)
-          @ if Option.is_some t.silver_project_root then [ silver_connect_entry ] else [])
+          @ (if Option.is_some t.silver_project_root then [ silver_connect_entry ] else [])
+          @ if Option.is_some t.silver_auto_root then [ silver_reconnect_entry ] else [])
       |> Result.ok |> Option.value ~default:globals
        |> fun catalog ->
        (* A hosted Silver workspace declares its exact navigation aliases.
@@ -4658,7 +4681,10 @@ let restore_editor_workspace t ~width ~height =
     focus_workspace t document_id
 ;;
 
-let apply_layout t ~width ~height (layout : View_command.Layout.t) =
+(* [~notify:false] (session restore) applies the same preset without its notice. *)
+let apply_layout ?(notify = true) t ~width ~height (layout : View_command.Layout.t) =
+  let workspace_notice t ~width ~height text =
+    if notify then workspace_notice t ~width ~height text else t in
   if not t.standalone_layouts then
     workspace_notice t ~width ~height "Layout presets are only available in standalone Cobalt"
   else if View_command.Layout.equal layout Silver && not (silver_layout_available t) then
@@ -4702,6 +4728,7 @@ let apply_layout t ~width ~height (layout : View_command.Layout.t) =
       ; hide_tabs = false
       ; hidden_tiles
       ; rows = None
+      ; last_layout = Some layout
       }
     in
     workspace_notice t ~width ~height
@@ -5846,6 +5873,9 @@ let accept_palette t ~width ~height palette =
   | None, Execute { target = Host id; _ } when String.equal id silver_connect_id
                                                && Option.is_some t.silver_project_root ->
     open_silver_connections t ~width ~height, Running
+  | None, Execute { target = Host id; _ } when String.equal id silver_reconnect_id
+                                               && Option.is_some t.silver_auto_root ->
+    { (close_palette t ~width ~height) with silver_auto_requested = true }, Running
   | None, Execute { target = Host id; _ } ->
      (* The rows are a snapshot taken on open; a host can withdraw a command
         before Enter. Only requests, never callbacks, live in the UI state. *)
@@ -7338,4 +7368,179 @@ let quit_session t ~width ~height ~force =
   let t = finalize_completion t in
   let session, status = Session.quit (session t) ~force in
   adopt_session t session ~width ~height, status
+;;
+
+(* Project session layout ([Project_session.Layout]). Tile names are view ids. *)
+
+let status_tile_visible t = t.workspace_prefs.status_visible && not (view_hidden t status_id)
+
+(* A registered view shown beside the document in Workspace presentation: placed in
+   the band or the split and not hidden by [hide]. View tabs are excluded; they belong
+   to the tab strip, like file tabs. Independent of Zen/Bare and of screen size. *)
+let view_tile_visible t id =
+  (not (view_hidden t id))
+  && Option.exists (View_registry.placement t.views id) ~f:(function
+    | Band | Split -> true
+    | Hidden | Tab -> false)
+;;
+
+let side_directory_shown t =
+  Option.exists (Session.directory_presentation t.session) ~f:(fun p ->
+    Poly.equal p.placement Session.Side)
+  && not (directory_hidden t)
+;;
+
+let layout_snapshot t : Project_session.Layout.t =
+  let visible_tiles =
+    (if status_tile_visible t then [ View_id.to_string status_id ] else [])
+    @ List.filter_map (View_registry.ids t.views) ~f:(fun id ->
+      Option.some_if (view_tile_visible t id) (View_id.to_string id))
+    |> List.dedup_and_sort ~compare:String.compare
+  in
+  { presentation =
+      (match t.presentation with
+       | Workspace -> Workspace
+       | Zen -> Zen
+       | Bare -> Bare)
+  ; preset =
+      Option.map t.last_layout ~f:(fun (layout : View_command.Layout.t) :
+        Project_session.Layout.preset ->
+        match layout with
+        | Default -> Default
+        | Silver -> Silver)
+  ; visible_tiles
+  ; directory_side = side_directory_shown t
+  }
+;;
+
+(* Make the visible view tiles exactly [names] (installed ones; others ignored). Hides
+   first, so a freed split can be reused; shows where the view opens, the band when
+   that is a tab or an occupied split. No notices; focus returns to the document only
+   when a closed view had it. *)
+let restore_view_tiles t ~width ~height names =
+  let wanted = String.Set.of_list names in
+  let wants id = Set.mem wanted (View_id.to_string id) in
+  let t = reveal_tile t (View status_id) in
+  let t =
+    { t with
+      workspace_prefs = { t.workspace_prefs with status_visible = wants status_id }
+    ; rows = None
+    }
+  in
+  let ids = View_registry.ids t.views in
+  let t =
+    List.fold ids ~init:t ~f:(fun t id ->
+      if view_tile_visible t id && not (wants id) then close_view t ~width ~height id else t)
+  in
+  List.fold ids ~init:t ~f:(fun t id ->
+    if (not (wants id)) || view_tile_visible t id
+    then t
+    else (
+      let t = reveal_tile t (View id) in
+      match View_registry.placement t.views id with
+      | None | Some (Band | Split) -> t
+      | Some ((Hidden | Tab) as previous) ->
+        let placement : View_registry.Placement.t =
+          match View_registry.opens_in t.views id with
+          | Split
+            when Option.is_none (Session.editor_split t.session)
+                 && Option.is_none (View_registry.split t.views) -> Split
+          | Split | Band | Tab | Hidden -> Band
+        in
+        let was_active_tab = Option.exists (active_tab_view t) ~f:(View_id.equal id) in
+        let t =
+          { t with views = View_registry.set_placement t.views id placement; rows = None }
+        in
+        if View_registry.Placement.equal previous Tab && was_active_tab then file_tab t else t))
+;;
+
+(* The side browser as [Directory_side] shows it (the remembered or startup
+   directory), with input left in the file editor when there is one. *)
+let restore_side_directory t ~width ~height =
+  if side_directory_shown t
+  then t
+  else (
+    let t =
+      Option.value_map (Session.directory_buffer t.session) ~default:t ~f:(fun d ->
+        reveal_tile t (Directory d.id))
+    in
+    if side_directory_shown t
+    then t
+    else (
+      let session = Session.set_directory_placement (session t) Side in
+      let session =
+        if Option.is_some (Session.active_id session)
+        then Session.focus_directory session false
+        else session
+      in
+      adopt_session_state ~keep_view_tab:true ~keep_focus:true t session ~width ~height))
+;;
+
+(* Through the same toggles as [Space v z] and the Bare binding, so [bare_return]
+   stays coherent. *)
+let restore_presentation t ~width ~height (presentation : Project_session.Layout.presentation) =
+  match presentation with
+  | Bare -> if bare t then t else apply_view_command t ~width ~height Toggle_bare
+  | Workspace | Zen ->
+    let t = if bare t then apply_view_command t ~width ~height Toggle_bare else t in
+    let want_zen =
+      match presentation with
+      | Zen -> true
+      | Workspace | Bare -> false
+    in
+    if Bool.equal (zen t) want_zen then t else apply_view_command t ~width ~height Toggle_zen
+;;
+
+let restore_layout t ~width ~height (layout : Project_session.Layout.t) =
+  let original = t in
+  try
+    let t =
+      match layout.preset with
+      | None -> t
+      | Some _ when not t.standalone_layouts -> t
+      | Some preset ->
+        let preset : View_command.Layout.t =
+          match preset with
+          | Default -> Default
+          | Silver -> Silver
+        in
+        if View_command.Layout.equal preset Silver && not (silver_layout_available t)
+        then t
+        else apply_layout ~notify:false t ~width ~height preset
+    in
+    let t = restore_view_tiles t ~width ~height layout.visible_tiles in
+    let t = if layout.directory_side then restore_side_directory t ~width ~height else t in
+    restore_presentation t ~width ~height layout.presentation
+  with
+  | _ -> original
+;;
+
+(* Configuration's [startup_layout]: the palette preset without its notice, keeping
+   the presentation (Zen, Workspace or Bare) the startup already chose. *)
+let apply_startup_layout t ~width ~height (layout : View_command.Layout.t) =
+  if not t.standalone_layouts
+     || (View_command.Layout.equal layout Silver && not (silver_layout_available t))
+  then t
+  else (
+    let presentation : Project_session.Layout.presentation =
+      if bare t then Bare else if zen t then Zen else Workspace
+    in
+    let t = apply_layout ~notify:false t ~width ~height layout in
+    restore_presentation t ~width ~height presentation)
+;;
+
+let last_layout t = t.last_layout
+
+let restore_buffers t ~width ~height ~root buffers =
+  let session, restored = Session.restore_buffers (session t) ~root buffers in
+  adopt_session t session ~width ~height, restored
+;;
+
+let notify ?(history = true) t ~source ~severity text =
+  let text = Cobalt_file_picker.Model.Candidate.display_text text in
+  { t with
+    controller =
+      Controller.update_feedback t.controller
+        (Notify { source; scope = None; severity; text; history })
+  }
 ;;

@@ -19,7 +19,7 @@ def smoke(binary):
         document = root / "document.md"
         original = b"NO_PROVIDER_DOCUMENT\nsecond line\n"
         document.write_bytes(original)
-        env = dict(os.environ, XDG_CONFIG_HOME=str(root), HOME=str(root),
+        env = dict(os.environ, XDG_CONFIG_HOME=str(root), XDG_STATE_HOME=str(root / "state"), HOME=str(root),
                    TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8")
         help_result = subprocess.run([binary, "--help"], env=env, capture_output=True,
                                      timeout=10, check=True)

@@ -89,6 +89,7 @@ def test(binary, stub):
         file = directory / "outside-project.txt"
         file.write_bytes(b"UNRELATED_EDITOR_FILE\n")
         env = dict(os.environ, HOME=temporary, XDG_CONFIG_HOME=temporary,
+                   XDG_STATE_HOME=os.path.join(temporary, "state"),
                    TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8")
         requests, abandoned = [], []
         attempt = "attempt-explicit"

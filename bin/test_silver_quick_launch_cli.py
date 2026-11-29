@@ -36,6 +36,7 @@ def test(binary, wire):
         file = root / "main.txt"
         file.write_text("UNRELATED_EDITOR_FILE\n")
         env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp,
+                   XDG_STATE_HOME=os.path.join(temp, "state"),
                    TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8")
         launches, requests = [], []
         release = threading.Event()

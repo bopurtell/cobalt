@@ -81,6 +81,8 @@ type session =
    ; mutable status : string * Display.tone
   ; mutable pending_project : Testing.project option
   ; share_fixture : string option
+  ; peer : Adapter.peer option
+  ; mutable auto_request : int
   ; mutable lookup_request : int
   ; mutable candidate_serial : int
   ; mutable offered_shares : (Host.Connection.Id.t * Connection.Share.t) list
@@ -303,7 +305,7 @@ let connect_explicit session (binding : Host.binding) ~announce =
     | Error reason -> return (Error reason)
     | Ok candidate ->
       let endpoint = Connection.endpoint candidate in
-      Connection.connect candidate ~project_root:binding.project_root
+      Connection.connect ?peer:session.peer candidate ~project_root:binding.project_root
       >>| Result.map ~f:(fun project -> project, { binding with endpoint }))
 ;;
 
@@ -319,7 +321,56 @@ let connect_selected session (selection : Host.Connection.selection) =
         let endpoint = Connection.Share.endpoint share in
         let project_root = Connection.Share.project_root share in
         let binding : Host.binding = { endpoint; project_root; run = None } in
-        Connection.Share.connect share >>| Result.map ~f:(fun project -> project, binding))
+        Connection.Share.connect ?peer:session.peer share
+        >>| Result.map ~f:(fun project -> project, binding))
+;;
+
+let lookup_shares session =
+  match session.share_fixture with
+  | None -> Connection.Share.lookup_live ()
+  | Some file -> Connection.Share.lookup ~file
+;;
+
+(* Same lookup and share path as Discover/Connect. [connect ~shared:true] attaches
+   to the existing project and reads its catalog with [~may_start:false], so
+   nothing here starts a daemon or a provider discovery. *)
+let auto_connect session ~project_root : Host.Auto_connect.outcome Deferred.t =
+  let busy () =
+    Option.is_some session.binding || Poly.equal session.connection_attempt Connecting
+  in
+  if session.stopped then return Host.Auto_connect.Superseded
+  else if busy () then return Host.Auto_connect.Already_bound
+  else (
+    session.auto_request <- session.auto_request + 1;
+    let request = session.auto_request in
+    let%bind (lookup : Connection.Share.lookup) = lookup_shares session in
+    let%bind matches = Connection.Share.for_project lookup.shares ~project_root in
+    if session.stopped || request <> session.auto_request then return Host.Auto_connect.Superseded
+    else if busy () then return Host.Auto_connect.Already_bound
+    else
+      match matches with
+      | [] -> return (Host.Auto_connect.No_share { error = lookup.error })
+      | _ :: _ :: _ -> return (Host.Auto_connect.Ambiguous (List.length matches))
+      | [ share ] ->
+        let root = Connection.Share.project_root share in
+        let binding : Host.binding =
+          { endpoint = Connection.Share.endpoint share; project_root = root; run = None }
+        in
+        connect session ~announce:true ~shared:true (fun () ->
+          Connection.Share.connect ?peer:session.peer share
+          >>| Result.map ~f:(fun project -> project, binding))
+        >>| (function
+          | None -> Host.Auto_connect.Superseded
+          | Some (Error reason) -> Host.Auto_connect.Failed reason
+          | Some (Ok _) ->
+            let project_root =
+              Option.value_map session.binding ~default:root ~f:(fun binding -> binding.project_root)
+            in
+            let name =
+              Filename.basename
+                (Option.value (Connection.Share.canonical_root project_root) ~default:project_root)
+            in
+            Host.Auto_connect.Connected { name; project_root }))
 ;;
 
 let launch session (launch : Quick.launch) =
@@ -559,11 +610,7 @@ let connections session ~generation =
   else (
     session.lookup_request <- generation;
     session.offered_shares <- [];
-    let%map (lookup : Connection.Share.lookup) =
-      match session.share_fixture with
-      | None -> Connection.Share.lookup_live ()
-      | Some file -> Connection.Share.lookup ~file
-    in
+    let%map (lookup : Connection.Share.lookup) = lookup_shares session in
     if session.stopped || generation <> session.lookup_request then empty
     else (
       let module Share = Connection.Share in
@@ -603,8 +650,9 @@ let connections session ~generation =
       { Host.Connection.rows; error = lookup.error }))
 ;;
 
-let factory_with_flow_service flow_service : Host.factory =
+let factory_with_flow_service ?peer flow_service : Host.factory =
   Some (fun ~test_default binding ->
+    let explicit = Option.is_some binding in
     let binding = Option.map binding ~f:(fun (binding : Host.binding) ->
       match Connection.explicit binding.endpoint with
       | Error _ -> binding
@@ -621,7 +669,7 @@ let factory_with_flow_service flow_service : Host.factory =
           Quick.set_configured_default Quick.empty ~project:(project_key binding) (Some target))
     in
     let session =
-      { observation = Adapter.create ()
+      { observation = Adapter.create ?peer ()
       ; flow = Flow.create ()
       ; flow_service
       ; stage_projection = Stage_projection.create ()
@@ -645,6 +693,8 @@ let factory_with_flow_service flow_service : Host.factory =
       ; pending_project = None
       ; share_fixture =
           Option.filter (Sys.getenv "COBALT_SILVER_SHARE_FIXTURE") ~f:(Fn.non String.is_empty)
+      ; peer
+      ; auto_request = 0
       ; lookup_request = 0
       ; candidate_serial = 0
       ; offered_shares = []
@@ -702,6 +752,7 @@ let factory_with_flow_service flow_service : Host.factory =
            (Silver_kickoff_adapter.create ~flow:session.flow ~changed:(fun () -> touch session)
               ~project_root:(fun () ->
                 Option.map session.binding ~f:(fun binding -> binding.project_root)))
+     ; auto_connect = Option.some_if (not explicit) (auto_connect session)
     })
 ;;
 

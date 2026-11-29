@@ -22,6 +22,7 @@ def test(binary):
         file = second / "main.txt"
         file.write_text("SAVED_PROJECT_TEXT\n")
         env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_RUNTIME_DIR=tmp,
+                   XDG_STATE_HOME=os.path.join(tmp, "state"),
                    TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8",
                    COBALT_KICKOFF_FIXTURE=tmp)
         opened = []

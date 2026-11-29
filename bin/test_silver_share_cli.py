@@ -24,6 +24,7 @@ def test(binary, *, live=False, runtime_name="silver"):
         file.write_text("EDITOR_STARTS_IN_ALPHA\n")
         fixture = directory / "shares.sexp"
         env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp,
+                   XDG_STATE_HOME=os.path.join(temp, "state"),
                    COBALT_SILVER_SHARE_FIXTURE=str(fixture), TERM="xterm-256color",
                    COLORTERM="truecolor", LC_ALL="C.UTF-8")
         registry = directory / runtime_name / "editor-shares/v1"

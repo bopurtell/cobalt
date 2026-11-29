@@ -5,6 +5,9 @@
 Cobalt starts with built-in defaults and executes your OCaml configuration to change
 them. Palette commands and keybindings subsequently change live session settings
 only. Cobalt never rewrites your configuration or saves preference overrides.
+[Project sessions](editor_reference.md#project-sessions) record where you were
+(tabs, cursors, split, layout), not settings; a restored layout replaces the
+configured startup layout for that launch.
 
 ## Location and first configuration
 
@@ -74,6 +77,9 @@ let () =
 | `View.set_relative_line_numbers` | `false` | Show relative line numbers; enable both number settings for hybrid mode |
 | `View.set_startup_workspace` | `false` | Start standalone Cobalt in Workspace instead of Zen |
 | `View.set_startup_silver_overview` | `true` | Include Silver Overview in the initial standalone workspace |
+| ``View.set_startup_layout (`Default \| `Silver)`` | unset | Arrange the initial standalone workspace with a **Layout:** preset (see [Per-project rules](#per-project-rules)) |
+| `Silver.set_auto_connect` | `false` | Connect once at startup to this project's live Silver share (exactly one offer for the project root); ignored with `--silver-*` flags or without the Silver adapter. See `bin/SILVER_OVERVIEW.md` |
+| `Session.set_restore` | `true` | Restore this project's last session on a directory launch; `false` behaves as `--no-restore` (still saves) |
 | `File_picker.set_include_ignored` | `false` | Include files excluded by Git/ripgrep ignore rules in Find project files |
 | `File_picker.set_max_candidates` | `50_000` | Positive file discovery candidate limit |
 | `File_picker.set_max_total_path_bytes` | `8 * 1024 * 1024` | Positive retained candidate path-string budget, in bytes |
@@ -120,6 +126,61 @@ These settings apply only at startup; reloading does not rearrange the current
 session. `Space v z` still toggles Zen, `Space v S` toggles Overview, and
 `Space v m` toggles History. **Layout: Default** and **Layout: Silver** still
 apply their built-in layouts, both of which include Overview when available.
+
+### Per-project rules
+
+`config.ml` is still one global file, but it can branch on the project being
+opened. `Cobalt_config.Project` describes the launch's project root, the same
+root that keys [project sessions](editor_reference.md#project-sessions): the
+nearest `.git` or `dune-project` above the startup path, canonicalized.
+
+| Function | Result |
+| --- | --- |
+| `Project.root ()` | `Some` canonical absolute root; `None` when Cobalt supplied none |
+| `Project.name ()` | `Some` basename of the root |
+| `Project.has_marker name` | A file or directory called exactly `name` exists directly in the root (no `/`, `.` or `..`) |
+| `Project.under path` | The root is the absolute `path` or below it, at a path-component boundary; relative paths are `false` |
+
+`under` canonicalizes an existing directory argument (symlinks resolved), and
+otherwise normalizes it lexically (`.`, `..`, repeated and trailing `/`). Every
+function is `false`/`None` without a root.
+
+A Silver project keeps its project configuration in a `.silver/` directory at the
+project root (`.silver/silver.sexp`, `.silver/silver-asic.sexp`, …), so that is
+the marker to test. For example, start ASIC projects in **Layout: Silver**:
+
+```ocaml
+open Cobalt_config
+
+let asic () =
+  Project.has_marker ".silver"
+  || Project.under "/home/me/devel/hardcaml_asic"
+
+let () =
+  if asic () then begin
+    View.set_startup_workspace true;
+    View.set_startup_layout `Silver;
+    Silver.set_auto_connect true
+  end
+```
+
+`set_startup_layout` applies the preset exactly as the palette's **Layout:
+Default** / **Layout: Silver** entries do, without their notice. It arranges tiles
+only: the presentation still comes from `View.set_startup_workspace` (Zen
+otherwise), `--workspace`, `--silver-*` and `--bare` (which returns to the
+arranged workspace when toggled off). When the Silver adapter is unavailable in
+the build, `` `Silver`` is ignored and startup proceeds normally. A restored
+project session's layout replaces the configured one for that launch.
+
+The root is fixed for the whole run: **Reload configuration** evaluates the rules
+against the same root and, as with the other startup settings, does not rearrange
+the current layout. Hosted and embedded editors load configuration without a root.
+The root is passed to the compiled helper when it runs, not compiled into it, so one
+cached helper serves every project.
+
+`Session.set_restore false` (globally or in a rule) skips the automatic restore,
+as `--no-restore` does; the session is still saved, and **Session: Restore last
+session** still restores it.
 
 ### Finding ignored files
 

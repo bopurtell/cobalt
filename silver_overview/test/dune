@@ -57,3 +57,10 @@
  (action
   (run python3 -B %{dep:test_testing.py} %{exe:testing_driver.exe}
     ../../examples/silver_overview/wire)))
+
+(test
+ (name test_auto_connect)
+ (modules test_auto_connect)
+ (libraries cobalt_silver_composition cobalt_ui cobalt_screen cobalt_silver_overview core
+  core_unix async)
+ (preprocess (pps ppx_jane)))

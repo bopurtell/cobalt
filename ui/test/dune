@@ -17,7 +17,8 @@
   cobalt_terminal
   async
   cobalt_ui
-  core)
+  core
+  core_unix.filename_unix)
  ; See core/dune for why this flag is needed.
  (inline_tests
   (flags

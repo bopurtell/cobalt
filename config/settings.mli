@@ -10,6 +10,14 @@ module File_picker : sig
   val default : t
 end
 
+module Startup_layout : sig
+  (** A standalone startup layout preset, applied like the palette's [Layout:] entries. *)
+  type t =
+    | Default
+    | Silver
+  [@@deriving sexp, equal]
+end
+
 type t =
   { completion_enabled : bool
   ; signature_help_enabled : bool
@@ -21,6 +29,9 @@ type t =
   ; relative_line_numbers : bool
   ; startup_workspace : bool
   ; startup_silver_overview : bool
+  ; startup_layout : Startup_layout.t option
+  ; silver_auto_connect : bool
+  ; restore_session : bool
   ; file_picker : File_picker.t
   ; theme : string
   ; snippets : Cobalt_completion.User_snippets.operation list

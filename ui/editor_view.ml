@@ -119,7 +119,7 @@ type open_location_listener =
   -> on_request:(Open_location.request -> (unit, Open_location.failure) Result.t Async.Deferred.t)
   -> (unit -> unit Async.Deferred.t) Async.Deferred.Or_error.t
 
-let component ?layout ?terminal ?snippets ?configuration ?startup_configuration ?configuration_path ?document_decorations ?document_decoration_host ?(document_decorations_enabled = false) ?(smear_enabled = false) ?mouse ?(zen = false) ?bare ?theme ?appearance ?buffer_presentation ?report ?(silver_overview : Silver_overview_host.t option) ?(force_startup_silver_overview = false) ?source ?vcs ?font ?file_picker ?content_picker ?on_toggle_terminal ?host_commands ?on_host_command ?on_open_location_ready ?(hosted_silver_navigation = false) ?(standalone_layouts = false) ~set_clipboard controller ~exit ~blank_on_close ~dimensions ~visible ~focused (local_ graph)
+let component ?layout ?terminal ?snippets ?configuration ?startup_configuration ?configuration_path ?document_decorations ?document_decoration_host ?(document_decorations_enabled = false) ?(smear_enabled = false) ?mouse ?(zen = false) ?bare ?theme ?appearance ?buffer_presentation ?report ?(silver_overview : Silver_overview_host.t option) ?(force_startup_silver_overview = false) ?source ?vcs ?font ?file_picker ?content_picker ?on_toggle_terminal ?host_commands ?on_host_command ?on_open_location_ready ?(hosted_silver_navigation = false) ?(standalone_layouts = false) ?project_session ?startup_session ?silver_auto_connect ~set_clipboard controller ~exit ~blank_on_close ~dimensions ~visible ~focused (local_ graph)
   =
   let dimensions = let%arr { Dimensions.width; height } = dimensions in
     { Dimensions.width = Int.max 0 width; height = Int.max 0 height } in
@@ -178,12 +178,36 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
     | Some host ->
       Silver_overview_host.synchronize initial_ui host |> Ui_state.with_silver_connection ~project_root
   in
+  (* [(root, at_startup)]: only with the adapter and no explicit binding
+     ([auto_connect] is [None] then), so CLI flags always win. *)
+  let silver_auto_connect =
+    match silver_auto_connect, Option.bind silver_overview ~f:(fun host -> host.auto_connect) with
+    | Some (root, at_startup), Some auto -> Some (root, at_startup, auto)
+    | _ -> None
+  in
+  let initial_ui = Option.value_map silver_auto_connect ~default:initial_ui
+    ~f:(fun (project_root, _, _) -> Ui_state.with_silver_auto_connect initial_ui ~project_root) in
   let configure_layout (settings : Cobalt_config_runtime.Settings.t) ui =
     match content_picker, file_picker with
     | Some _, _ | _, Some _ -> ui
     | None, None ->
+      (* The configured preset arranges tiles only; presentation still follows
+         [--bare], [--workspace]/[--silver-*] and [startup_workspace] below. A
+         restored session layout is applied later and wins. Silver without the
+         adapter is ignored (normal startup). *)
+      let startup_layout : Cobalt_input.View_command.Layout.t option =
+        if not standalone_layouts then None
+        else Option.map settings.startup_layout ~f:(function
+          | Cobalt_config_runtime.Settings.Startup_layout.Default ->
+            Cobalt_input.View_command.Layout.Default
+          | Silver -> Silver) in
+      let ui = Option.value_map startup_layout ~default:ui
+        ~f:(Ui_state.apply_startup_layout ui ~width:0 ~height:0) in
+      let silver_preset = Option.equal Cobalt_input.View_command.Layout.equal
+        (Ui_state.last_layout ui) (Some Silver) in
       let ui =
-        if standalone_layouts && not (force_startup_silver_overview || settings.startup_silver_overview)
+        if standalone_layouts && not silver_preset
+           && not (force_startup_silver_overview || settings.startup_silver_overview)
         then Ui_state.hide_initial_silver_overview ui
         else ui in
       (* Enter Zen via the usual transition. Bare keeps its Workspace return target. *)
@@ -220,8 +244,20 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
   let host_commands, on_host_command =
     match host_commands, on_host_command with
     | Some commands, Some dispatch -> commands, dispatch
-    | _ -> Bonsai.return [], Bonsai.return (fun _ -> Effect.Ignore)
+    | _ ->
+      (* Standalone session commands run here, not in a host. *)
+      Bonsai.return (if Option.is_some project_session then Project_session_host.commands else []),
+      Bonsai.return (fun _ -> Effect.Ignore)
   in
+  (* Restore before the first frame, after configuration and the startup layout, so
+     there is no Zen startup flash then a jump. The real size is not known yet. *)
+  let initial_ui, startup_session_notice = match project_session, startup_session with
+    | Some host, Some loaded ->
+      Project_session_host.restore host ~startup:true initial_ui ~width:0 ~height:0 loaded
+    | _ -> initial_ui, None in
+  (* The startup snippet load answers with its own transient notice; the restore
+     summary stays the one shown (both remain in history). *)
+  let startup_session_notice = ref startup_session_notice in
   let current_ui = ref initial_ui in
   let navigation_preview = Navigation_preview_host.create ~buffer:(fun request ->
     Ui_state.navigation_preview_buffer !current_ui request) () in
@@ -383,7 +419,12 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
                 Ui_state.receive_word_index model request words
               | `Snippets (generation, result) ->
                 Frame.Cache.invalidate render_cache;
-                Ui_state.receive_snippets model ~generation result
+                let model = Ui_state.receive_snippets model ~generation result in
+                (match !startup_session_notice with
+                 | None -> model
+                 | Some (severity, text) ->
+                   startup_session_notice := None;
+                   Ui_state.notify ~history:false model ~source:"session" ~severity text)
                | `Configuration (generation, result) ->
                  Frame.Cache.invalidate render_cache;
                  Ui_state.receive_configuration model ~generation result
@@ -399,6 +440,13 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
                 | `Silver_feedback result ->
                   Frame.Cache.invalidate render_cache;
                   Ui_state.with_silver_result model result
+                | `Silver_auto_connect outcome ->
+                  Frame.Cache.invalidate render_cache;
+                  (match Silver_overview_host.Auto_connect.notice outcome with
+                   | None -> model
+                   | Some (Info, text, true) -> Ui_state.with_silver_result model (Ok text)
+                   | Some (severity, text, history) ->
+                     Ui_state.notify ~history model ~source:"silver-overview" ~severity text)
                  | `Silver_connections (generation, lookup) ->
                    Frame.Cache.invalidate render_cache;
                    Ui_state.receive_silver_connections model ~generation lookup
@@ -415,13 +463,22 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
                  (match Ui_state.open_location model ~width ~height request with
                   | Error failure -> answer reply (Error (`Open failure)); model
                   | Ok (model, id) -> answer reply (Ok id); model)
+               | `Session_loaded loaded ->
+                 Frame.Cache.invalidate render_cache;
+                 (match project_session with
+                  | None -> model
+                  | Some host ->
+                    fst (Project_session_host.restore host ~startup:false model ~width ~height loaded))
+               | `Session_notice (severity, text) ->
+                 Frame.Cache.invalidate render_cache;
+                 Ui_state.notify model ~source:"session" ~severity text
                 | `Shutdown | `Lost_input | `Inputs _ | `Event _ -> model in
             (* Capture belongs to the model at this transition, not the last
                displayed handler: several events can arrive before a redraw. *)
             let inputs = match action with
                   | `Words _ | `Snippets _ | `Configuration _ | `Navigation_preview _ | `Harness _ | `Bsc _
-                   | `Silver_changed | `Silver_feedback _ | `Silver_connections _
-                   | `Silver_connect_result _
+                   | `Silver_changed | `Silver_feedback _ | `Silver_connections _ | `Silver_auto_connect _
+                   | `Silver_connect_result _ | `Session_loaded _ | `Session_notice _
                   | `Shutdown | `Lost_input | `Open_location _ -> []
                | `Inputs inputs -> inputs
                | `Event _ when not accepts_input -> []
@@ -467,6 +524,13 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
                 silver_stage_open := stage_visible;
                 if stage_changed then host.set_stage_visible stage_visible;
                 let model, intents = Silver_overview_host.take_intents model in
+                let model, reconnect = Ui_state.take_silver_auto_connect model in
+                Option.iter (Option.both reconnect silver_auto_connect)
+                  ~f:(fun (project_root, (_, _, auto)) ->
+                    let outcome = auto ~project_root in
+                    Bonsai.Apply_action_context.schedule_event context
+                      (let%bind.Effect outcome = Effect.of_deferred_thunk (fun () -> outcome) in
+                       Bonsai.Apply_action_context.inject context (`Silver_auto_connect outcome)));
                  let model, stage_intents = Silver_overview_host.take_stage_intents model in
                  let model, stage_watches = Silver_overview_host.take_stage_watches model in
                  let model = List.fold stage_watches ~init:model ~f:(fun model watch ->
@@ -613,6 +677,23 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
               Bonsai.Apply_action_context.schedule_event context
                 (Effect.lazy_ (lazy (on_toggle_terminal number))));
             let model, commands = Ui_state.take_host_command_requests model in
+            let commands = match project_session with
+              | None -> commands
+              | Some host ->
+                List.filter commands ~f:(fun id ->
+                  if String.equal id Project_session_host.restore_command then (
+                    Bonsai.Apply_action_context.schedule_event context
+                      (let%bind.Effect loaded =
+                         Effect.of_deferred_thunk (fun () -> Project_session_host.load host) in
+                       Bonsai.Apply_action_context.inject context (`Session_loaded loaded));
+                    false)
+                  else if String.equal id Project_session_host.forget_command then (
+                    Bonsai.Apply_action_context.schedule_event context
+                      (let%bind.Effect notice =
+                         Effect.of_deferred_thunk (fun () -> Project_session_host.forget host model) in
+                       Bonsai.Apply_action_context.inject context (`Session_notice notice));
+                    false)
+                  else true) in
             List.iter commands ~f:(fun id ->
               Bonsai.Apply_action_context.schedule_event context
                 (Effect.lazy_ (lazy (on_host_command id))));
@@ -673,6 +754,11 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
                (* Obsolete turns still wake replacements, without doing their work. *)
                Bonsai.Apply_action_context.inject context (`Inputs events)));
            current_ui := model;
+           Option.iter project_session ~f:(fun host ->
+             match status with
+             | Exit when was_running ->
+               ignore (Project_session_host.finish host model : unit Or_error.t Async.Deferred.t)
+             | Exit | Running -> Project_session_host.observe host model);
            (match status with
               | Exit when was_running ->
                 stop ();
@@ -770,6 +856,18 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
          in
          pump ())
        graph);
+  (* Once, after mounting: the lookup and handshake never delay startup. *)
+  Option.iter silver_auto_connect ~f:(fun (project_root, at_startup, auto) ->
+    if at_startup then
+      Bonsai.Edge.lifecycle
+        ~on_activate:(let%arr inject_action in
+          let%bind.Effect outcome =
+            Effect.of_deferred_thunk (fun () -> until_stopping (fun () -> auto ~project_root))
+          in
+          match outcome with
+          | None -> Effect.Ignore
+          | Some outcome -> inject_action (`Silver_auto_connect outcome))
+        graph);
   (* Source events enter like keys, as inputs of their own transition, one bounded batch
      at a time, so keys typed during a burst are handled between batches. *)
    Option.iter source ~f:(fun source ->
@@ -937,7 +1035,7 @@ let hosted ?layout ?terminal ?snippets ?configuration ?startup_configuration ?co
 let app_with_terminal ~terminal ?snippets ?configuration ?startup_configuration ?configuration_path
     ?document_decorations ?document_decoration_host ?document_decorations_enabled ?smear_enabled
     ?mouse ?zen ?bare ?theme ?buffer_presentation ?report ?source ?vcs ?font ?file_picker ?content_picker
-    ?silver_overview ?force_startup_silver_overview ?on_open_location_ready controller ~exit ~dimensions (local_ graph) =
+    ?silver_overview ?force_startup_silver_overview ?on_open_location_ready ?project_session ?startup_session ?silver_auto_connect controller ~exit ~dimensions (local_ graph) =
   let set_clipboard =
     let%arr write = Expert.Write_to_tty.write_string_to_tty graph in
     fun text -> write (Osc52.set_clipboard text)
@@ -945,7 +1043,7 @@ let app_with_terminal ~terminal ?snippets ?configuration ?startup_configuration 
   let surface = component ~terminal ?snippets ?configuration ?startup_configuration ?configuration_path
       ?document_decorations ?document_decoration_host ?document_decorations_enabled ?smear_enabled
       ?mouse ?zen ?bare ?theme ?buffer_presentation ?report ?source ?vcs ?font ?file_picker ?content_picker
-       ?silver_overview ?force_startup_silver_overview ?on_open_location_ready ~standalone_layouts:true
+       ?silver_overview ?force_startup_silver_overview ?on_open_location_ready ?project_session ?startup_session ?silver_auto_connect ~standalone_layouts:true
        ~set_clipboard controller ~exit ~blank_on_close:false ~dimensions ~visible:(Bonsai.return true)
       ~focused:(Bonsai.return true) graph in
   let set_cursor = Effect.set_cursor graph in
@@ -962,7 +1060,7 @@ let app ?terminal ?snippets ?configuration ?startup_configuration ?configuration
     ?report ?source ?vcs ?font ?file_picker ?content_picker controller ~exit ~dimensions graph
 ;;
 
-let run ?configuration ?startup_configuration ?configuration_path ?document_decorations ?document_decorations_enabled ?(smear_enabled = false) ?(mouse = true) ?(zen = false) ?bare ?theme ?font ?buffer_presentation ?report ?(silver_overview : Silver_overview_host.t option) ?force_startup_silver_overview ?source ?vcs ?(open_location_listener : open_location_listener option) controller =
+let run ?configuration ?startup_configuration ?configuration_path ?document_decorations ?document_decorations_enabled ?(smear_enabled = false) ?(mouse = true) ?(zen = false) ?bare ?theme ?font ?buffer_presentation ?report ?(silver_overview : Silver_overview_host.t option) ?force_startup_silver_overview ?source ?vcs ?(open_location_listener : open_location_listener option) ?(project_session : Project_session_host.t option) ?silver_project_root controller =
   let document_decoration_host = Document_decoration_host.create
     (Option.value document_decorations ~default:Document_decoration_host.Factory.unavailable) in
   let decorations_at_shutdown = ref (Some document_decoration_host) in
@@ -993,6 +1091,26 @@ let run ?configuration ?startup_configuration ?configuration_path ?document_deco
   let%bind.Async.Deferred startup_configuration = match startup_configuration with
     | Some result -> Async.return result
     | None -> Configuration_host.startup configuration in
+  (* A signal still records where the editor was; a clean quit has written already. *)
+  Option.iter project_session ~f:(fun host ->
+    Project_session_host.prune_in_background host;
+    Async.Shutdown.at_shutdown (fun () ->
+      Async.Deferred.ignore_m (Project_session_host.finish_latest host)));
+  (* [Session.set_restore false] in configuration skips the startup restore exactly
+     as [--no-restore] does (saving and the palette command still work). A failed
+     configuration keeps the default (restore). Silver auto-connect reads
+     [settings.silver_auto_connect] from this same startup snapshot. *)
+  let restore_configured = match startup_configuration with
+    | Ok (settings : Cobalt_config_runtime.Settings.t) -> settings.restore_session
+    | Error _ -> Cobalt_config_runtime.Settings.default.restore_session in
+  let silver_auto_connect = Option.map silver_project_root ~f:(fun root ->
+    root, (match startup_configuration with
+      | Ok (settings : Cobalt_config_runtime.Settings.t) -> settings.silver_auto_connect
+      | Error _ -> false)) in
+  let%bind.Async.Deferred startup_session = match project_session with
+    | Some host when Project_session_host.restore_at_startup host && restore_configured ->
+      Async.Deferred.map (Project_session_host.load host) ~f:Option.some
+    | Some _ | None -> Async.return None in
   let terminal = Terminal_host.create () in
   (* Shutdown hooks outlive [run]; release their runtime reference after cleanup. *)
   let terminal_at_shutdown = ref (Some terminal) in
@@ -1041,7 +1159,7 @@ let run ?configuration ?startup_configuration ?configuration_path ?document_deco
        ~dispose:true
        ~mouse:(if mouse then All_mouse_events_except_hover else No_mouse_events)
        ~bpaste:true
-          (app_with_terminal ~terminal ~configuration ~startup_configuration ?configuration_path ~document_decoration_host ?document_decorations_enabled ~smear_enabled ~mouse ~zen ?bare ?theme ?buffer_presentation ?report ?silver_overview ?force_startup_silver_overview ?source ?vcs ?font ?on_open_location_ready controller))
+          (app_with_terminal ~terminal ~configuration ~startup_configuration ?configuration_path ~document_decoration_host ?document_decorations_enabled ~smear_enabled ~mouse ~zen ?bare ?theme ?buffer_presentation ?report ?silver_overview ?force_startup_silver_overview ?source ?vcs ?font ?on_open_location_ready ?project_session ?startup_session ?silver_auto_connect controller))
       ~f:(fun result ->
        stop_silver ();
        let%bind.Async.Deferred () = stop_listener () in
@@ -1054,11 +1172,19 @@ let run ?configuration ?startup_configuration ?configuration_path ?document_deco
       terminal_at_shutdown := None;
       let%bind.Async.Deferred () = Configuration_host.shutdown configuration in
       configuration_at_shutdown := None;
-      let%map.Async.Deferred (_ : [ `Finished | `Timed_out ]) =
+      let%bind.Async.Deferred (_ : [ `Finished | `Timed_out ]) =
         match vcs with
         | None -> Async.return `Finished
         | Some host -> Vcs_host.shutdown host
       in
+      (* Started by the quit transition; never blocks quitting on an error. *)
+      let%map.Async.Deferred () = match project_session with
+        | None -> Async.return ()
+        | Some host ->
+          Async.Deferred.map (Project_session_host.finish_latest host) ~f:(function
+            | Ok () -> ()
+            | Error error ->
+              eprintf "cobalt: session not saved: %s\n%!" (Error.to_string_hum error)) in
        match !listener_error with
        | Some error -> Error error
        | None -> result)

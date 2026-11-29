@@ -136,6 +136,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="cobalt-bsc-") as tmp:
         root = Path(tmp)
         env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"), TERM="xterm-256color",
+                   XDG_STATE_HOME=str(root / "state"),
                    COLORTERM="truecolor", LC_ALL="C.UTF-8")
         if real:
             compiler = sys.argv[2]

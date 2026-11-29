@@ -179,6 +179,40 @@ val directory_changes : t -> string list
 val take_closed : t -> t * string list
 val exited : t -> bool
 val dispose : t -> unit
+(** {2 Project sessions} *)
+
+(** File tabs (never directory buffers or unnamed buffers), in tab order, with each
+    tab's cursor as an {!Open_location.position}, plus the active tab and editor
+    split. The other split slot's buffer records that slot's cursor. Paths strictly
+    below [root] are relative; others absolute. A split showing one buffer in both
+    slots is not recorded. *)
+val snapshot_buffers : t -> root:string -> Project_session.Buffers.t
+
+module Restored : sig
+  type t =
+    { opened : int (** Tabs restored, including already retained buffers. *)
+    ; skipped : (string * Error.t) list (** Tab paths not restored, with why, in tab order. *)
+    }
+  [@@deriving sexp_of]
+end
+
+(** Reopen [buffers] into this session, in order, as {!open_or_activate} with
+    [~must_exist:true]: retained buffers are activated without rereading disk, and
+    relative paths resolve against [root]. A missing, unreadable or non-regular file
+    (or any exception for one tab) is skipped and listed, never fatal. Cursors use
+    the same document navigation as {!open_location} (finishing Insert/Visual), but
+    a position the text no longer reaches is clamped to the last line and the end of
+    the line.
+
+    Then the saved active tab is activated, else the first restored tab; when nothing
+    was restored the session's active buffer and directory presentation are
+    unchanged. Activating a file behaves as any file open does: a major directory
+    presentation gives way to the file (it stays remembered), a side one stays,
+    unfocused. The split is re-established (replacing any current split) only when
+    both of its tabs were restored as distinct buffers, with [active_secondary]
+    honoured; otherwise there is no new split. *)
+val restore_buffers : t -> root:string -> Project_session.Buffers.t -> t * Restored.t
+
 module For_testing : sig
   (** Fault injection for isolated filesystem fixtures only. *)
   val save_directory : t -> Buffer_id.t -> before_mutation:(int -> unit) -> t

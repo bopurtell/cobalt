@@ -13,10 +13,23 @@ let () =
   View.set_relative_line_numbers false; (* Set both number switches true for hybrid. *)
   View.set_startup_workspace false; (* Set true to start outside Zen. *)
   View.set_startup_silver_overview true; (* Set false to hide it on ordinary launches. *)
+  (* View.set_startup_layout `Silver; -- unset by default; see the project rule below. *)
+  Silver.set_auto_connect false;
+  Session.set_restore true; (* false: do not restore the project's session at startup. *)
   File_picker.set_include_ignored false;
   File_picker.set_max_candidates 50_000;
   File_picker.set_max_total_path_bytes (8 * 1024 * 1024);
   Theme.set "vim-classic"
+
+(* Per-project rules: Project.root/name/has_marker/under describe the opened
+   project. Silver projects keep their configuration in a .silver/ directory:
+   let () =
+     if Project.has_marker ".silver" then begin
+       View.set_startup_workspace true;
+       View.set_startup_layout `Silver;
+       Silver.set_auto_connect true
+     end
+*)
 
 (* Optional completion-menu overrides (otherwise colors follow the theme):
    let () =

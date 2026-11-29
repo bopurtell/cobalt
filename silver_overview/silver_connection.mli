@@ -64,6 +64,16 @@ module Share : sig
       runtime directory, without contacting peers or making any files. *)
   val lookup_live : ?directory:string -> unit -> lookup Async.Deferred.t
 
+  (** [canonical_root path] is [realpath path] when that succeeds, otherwise the
+      lexical form of [path] (repeated and trailing slashes and "." segments
+      removed; ".." kept). [None] for a relative path. Blocking. *)
+  val canonical_root : string -> string option
+
+  (** The offers whose [project_root] names [project_root], comparing
+      {!canonical_root} of both sides, so a symlinked or unnormalized root still
+      matches while its target exists. Reads only the file system, in a thread. *)
+  val for_project : t list -> project_root:string -> t list Async.Deferred.t
+
   (** Re-read the exact offer before and after verifying its live project.
       Neither opens a replacement project nor submits work. *)
   val connect

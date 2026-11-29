@@ -119,6 +119,6 @@ let fixture project : Flow.service =
 ;;
 
 let () =
-  Cobalt_cli.run
+  Cobalt_cli.run ~project_sessions:false
     ~document_decorations:Cobalt_ui.Document_decoration_host.Factory.unavailable
-    ~silver_overview:(Cobalt_silver_composition.Silver_adapter.factory_with_flow_service fixture)
+    ~silver_overview:(Cobalt_silver_composition.Silver_adapter.factory_with_flow_service fixture) ()

@@ -54,6 +54,9 @@ let () =
   View.set_relative_line_numbers true;
   View.set_startup_workspace true;
   View.set_startup_silver_overview false;
+  View.set_startup_layout `Silver;
+  Silver.set_auto_connect true;
+  Session.set_restore false;
   File_picker.set_include_ignored true;
   File_picker.set_max_candidates 100_000;
   File_picker.set_max_total_path_bytes (64 * 1024 * 1024);
@@ -64,13 +67,57 @@ let () =
       ; completion_min_prefix_chars = 3; completion_prefer_local_snippets = false
       ; completion_colors = []; line_numbers = true; relative_line_numbers = true
       ; startup_workspace = true; startup_silver_overview = false
+      ; startup_layout = Some Silver; silver_auto_connect = true; restore_session = false
       ; file_picker = { include_ignored = true; max_candidates = 100_000
                       ; max_total_path_bytes = 64 * 1024 * 1024 }
       ; theme = "custom-theme"; snippets = [] } in
     check (Settings.equal (ok result) expected) "real Stdlib configuration";
     check_clean ();
     let%bind defaults = load "let () = ()" in
+    let defaults_startup_layout = (ok defaults).startup_layout in
     check (Settings.equal (ok defaults) Settings.default) "fresh defaults each load";
+    check (Option.is_none defaults_startup_layout && not Settings.default.silver_auto_connect
+           && Settings.default.restore_session) "new setting defaults";
+    let%bind default_layout = load "let () = Cobalt_config.View.set_startup_layout `Default" in
+    check ([%equal: Settings.Startup_layout.t option] (ok default_layout).startup_layout
+      (Some Default)) "startup layout Default";
+    check (Result.is_ok (Settings.validate { Settings.default with
+      startup_layout = Some Silver; silver_auto_connect = true; restore_session = false }))
+      "new settings validate";
+    (* Project rules: the root comes from the loader, never the helper's cwd. *)
+    let base = Filename_unix.realpath root in
+    let dir parts = List.fold parts ~init:base ~f:Filename.concat in
+    List.iter [ ["a"]; ["a"; "b"]; ["a"; "bc"]; ["a"; "b"; ".silver"] ] ~f:(fun parts ->
+      Core_unix.mkdir (dir parts) ~perm:0o700);
+    Out_channel.write_all (dir ["a"; "b"; "dune-project"]) ~data:"(lang dune 3.0)\n";
+    Core_unix.symlink ~target:(dir ["a"]) ~link_name:(dir ["link"]);
+    let probe = sprintf {|open Cobalt_config
+let () =
+  let cwd = Sys.getcwd () in
+  let b v = if v then "T" else "F" in
+  let o = function None -> "-" | Some s -> s in
+  let under = List.map (fun p -> b (Project.under p))
+    [ %S; %S; %S; "/"; %S; "a/b"; %S; %S; %S; %S ] in
+  let markers = List.map (fun m -> b (Project.has_marker m))
+    [ ".silver"; "dune-project"; "missing"; ""; "."; ".."; "../b"; ".silver/x" ] in
+  Theme.set (String.concat "|"
+    [ o (Project.root ()); o (Project.name ()); String.concat "" under
+    ; String.concat "" markers; b (Sys.getcwd () = cwd) ])
+|} (dir ["a"; "b"]) (dir ["a"; "b"] ^ "/") (dir ["a"]) (dir ["a"; "bc"])
+      (dir ["a"; "b"; "c"]) (dir ["a"; "x"; ".."; "b"]) (dir ["link"])
+      (dir ["link"; "b"]) in
+    write probe;
+    let%bind marked = Loader.For_testing.load ~project_root:(dir ["a"; "b"]) ~path () in
+    check (String.equal (ok marked).theme
+      (sprintf "%s|b|TTTTFFFTTT|TTFFFFFF|T" (dir ["a"; "b"])))
+      ("Project rules with a root: " ^ (ok marked).theme);
+    let%bind sibling = Loader.For_testing.load ~project_root:(dir ["a"; "bc"]) ~path () in
+    check (String.equal (ok sibling).theme
+      (sprintf "%s|bc|FFTTTFFFTF|FFFFFFFF|T" (dir ["a"; "bc"])))
+      ("Project rules for a sibling-prefix root: " ^ (ok sibling).theme);
+    let%bind rootless = Loader.For_testing.load ~path () in
+    check (String.equal (ok rootless).theme "-|-|FFFFFFFFFF|FFFFFFFF|T")
+      ("Project rules without a root: " ^ (ok rootless).theme);
     let roles = [ "background"; "selected_background"; "label"; "selected_label"
                 ; "source"; "selected_source"; "detail"; "selected_detail"
                 ; "match"; "selected_match"; "documentation" ] in
@@ -270,6 +317,24 @@ let () = Snippets.add ~id:"invalid.first" ~prefix:"q" "${UNKNOWN}";
       ~f:(fun suffix ->
         check (Result.is_error (Loader.For_testing.decode (protocol7 ^ suffix)))
           "malformed v7 startup settings accepted");
+    let legacy7 = Loader.For_testing.decode (protocol7 ^ "true\nfalse\n") |> Or_error.ok_exn in
+    check (legacy7.startup_workspace && not legacy7.startup_silver_overview
+           && Option.is_none legacy7.startup_layout && not legacy7.silver_auto_connect
+           && legacy7.restore_session) "v7 decodes Phase 2 defaults";
+    let protocol8 = String.substr_replace_first protocol7 ~pattern:"COBALT_SETTINGS_7"
+      ~with_:"COBALT_SETTINGS_8" ^ "true\nfalse\n" in
+    List.iter [ "none\nfalse\ntrue\n", None, false, true
+              ; "default\ntrue\nfalse\n", Some Settings.Startup_layout.Default, true, false
+              ; "silver\nfalse\nfalse\n", Some Silver, false, false ]
+      ~f:(fun (suffix, layout, auto, restore) ->
+        let decoded = Loader.For_testing.decode (protocol8 ^ suffix) |> Or_error.ok_exn in
+        check ([%equal: Settings.Startup_layout.t option] decoded.startup_layout layout
+               && Bool.equal decoded.silver_auto_connect auto
+               && Bool.equal decoded.restore_session restore) "v8 Phase 2 settings");
+    List.iter [""; "none\n"; "none\nfalse\n"; "Silver\nfalse\ntrue\n"; "zen\nfalse\ntrue\n";
+               "none\nFALSE\ntrue\n"; "none\nfalse\ntrue\nextra\n"] ~f:(fun suffix ->
+      check (Result.is_error (Loader.For_testing.decode (protocol8 ^ suffix)))
+        "malformed v8 settings accepted");
     let%bind () = Deferred.List.iter ~how:`Sequential
       ["set_max_candidates", 0; "set_max_candidates", -1;
        "set_max_total_path_bytes", 0; "set_max_total_path_bytes", -1]

@@ -69,6 +69,7 @@ def main():
             qh.write_text(FIXTURE)
             qh.chmod(0o700)
         env = dict(os.environ, QH_BIN=real_qh or str(qh), QH_SCRATCH_ROOT=str(scratch),
+                   XDG_STATE_HOME=str(root / "state"),
                    XDG_CONFIG_HOME=str(root / "config"), TERM="xterm-256color",
                    COLORTERM="truecolor", LC_ALL="C.UTF-8")
         master, slave = pty.openpty()

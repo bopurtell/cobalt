@@ -2,7 +2,7 @@
  (name test_config)
  (locks /smoke)
  (modules test_config)
- (libraries core core_unix async cobalt_config_runtime)
+ (libraries core core_unix core_unix.filename_unix async cobalt_config_runtime)
  (preprocess (pps ppx_jane)))
 
 (executable

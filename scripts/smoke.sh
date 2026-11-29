@@ -15,6 +15,10 @@
 
 set -u
 
+# Project sessions: never read or write the real state directory.
+XDG_STATE_HOME=$(mktemp -d "${TMPDIR:-/tmp}/cobalt-smoke-state.XXXXXX")
+export XDG_STATE_HOME
+
 root=$(cd "$(dirname "$0")/.." && pwd)
 palette_only=false
 bare_only=false

@@ -5,8 +5,16 @@ val config_path : getenv:(string -> string option) -> string option
 (** Each explicit load executes a fresh standalone OCaml program, reusing a
     validated compiled helper when available.
     Missing configuration means defaults; all other failures are diagnostics.
-    User code is executable OCaml, not sandboxed. *)
-val load : ?path:string -> unit -> (Settings.t, string) Result.t Async.Deferred.t
+    User code is executable OCaml, not sandboxed.
+
+    [project_root] (an absolute, canonical path) is what [Cobalt_config.Project]
+    reports. It is passed to the compiled helper as an execution argument only, so it
+    is never compiled in and is not part of the compiled-helper cache key. *)
+val load
+  :  ?project_root:string
+  -> ?path:string
+  -> unit
+  -> (Settings.t, string) Result.t Async.Deferred.t
 
 (** Local dependency injection for tests; never mutates the process environment.
     Caching is disabled unless [cache_dir] is explicitly supplied. *)
@@ -14,7 +22,8 @@ module For_testing : sig
   val cache_path : getenv:(string -> string option) -> string option
   val decode : string -> Settings.t Core.Or_error.t
   val load
-     :  ?path:string
+     :  ?project_root:string
+    -> ?path:string
     -> ?cache_dir:string
     -> ?api_source:string
     -> ?getenv:(string -> string option)

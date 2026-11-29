@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix="cobalt-config-cli-") as directory:
     original = b"CONFIGURATION_DOCUMENT\nsecond line\n"
     document.write_bytes(original)
     env = dict(os.environ, XDG_CONFIG_HOME=str(root), HOME=str(root),
+               XDG_STATE_HOME=str(root / "state"),
                TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8")
     source = ("open Cobalt_config\nlet () =\n"
               f"  let out = open_out {json.dumps(str(marker))} in\n"

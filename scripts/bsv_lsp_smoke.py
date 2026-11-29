@@ -14,6 +14,8 @@ from bsv_lsp_probe import prepare_project
 
 
 def main():
+    # Project sessions: never read or write the real state directory.
+    os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="cobalt-smoke-state-")
     checkout = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", type=Path, default=checkout / "_build/default/bin/cobalt.exe")

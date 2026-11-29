@@ -5,7 +5,7 @@ checks for [Cobalt](../README.md).
 
 ## Startup defaults
 
-With no personal configuration, `cobalt PATH` starts with the **Vim Classic**
+With no personal configuration, `cobalt PATH` (PATH defaults to `.`) starts with the **Vim Classic**
 (`vim-classic`) colour scheme in **Zen**: the document retains its frame, while
 status and supporting workspace tiles are suppressed. This is separate from
 borderless Bare mode.
@@ -27,6 +27,39 @@ that editor. This reuses the receiving editor's buffer, including unsaved
 edits. `cobalt-open` is installed by the Dune package. See [selecting a main
 editor](../main_editor/README.md) for the source-checkout command, project
 matching, optional columns, and sender exit codes.
+
+### Project sessions
+
+Cobalt remembers where you were in each project: the file tabs in order, each
+tab's cursor, the active tab, the editor split, and the layout (presentation, the
+last **Layout:** preset, visible tiles and the side directory browser). It never
+stores unsaved text, undo history, registers, Tile Terms or any setting; a theme
+picked in the palette is still lost at exit.
+
+- **Which project.** The nearest directory with `.git` or `dune-project`, from the
+  startup path, so `cobalt` in `src/` and at the root share one session.
+- **When it restores.** Only for a directory launch: `cobalt`, `cobalt .` or
+  `cobalt DIR`. Restoring happens before the first frame, after configuration, so
+  the restored layout beats the configured startup layout. `--workspace`, `--bare`
+  and `--silver-*` still choose the presentation (and Silver Overview). Missing
+  files are skipped with one notification (`Restored 4 tabs; skipped 2 missing:
+  …`); if nothing reopens, the directory browser shows as usual.
+- **When it does not.** `cobalt FILE` opens just that file, and `--no-restore`
+  (or `Session.set_restore false` in [configuration](configuration.md#per-project-rules))
+  starts fresh. Both still save on quit, replacing the session. `--main-editor`,
+  hosted editors and test fixtures neither restore nor save.
+- **When it saves.** On a clean quit, and about two seconds after a change of tabs,
+  active tab, split or layout, so a killed terminal still leaves a recent state.
+  Cursor moves alone are saved at quit. Save errors never block quitting.
+- **Palette.** **Session: Restore last session** restores now, for example after a
+  `cobalt FILE` or `--no-restore` start. **Session: Forget this project's session**
+  deletes the file; nothing is saved again until you next change tabs, the split or
+  the layout, so forgetting and then quitting leaves no file.
+- **Where.** `$XDG_STATE_HOME/cobalt/sessions/` (`~/.local/state/cobalt/sessions/`
+  by default), one small `.sexp` file per project, named by a hash and recording
+  its root. An unreadable file is renamed to `.sexp.bad` and Cobalt starts fresh.
+  Files unused for 90 days are pruned at startup. With two Cobalts in one project,
+  the last to write wins.
 
 ## Mouse input
 

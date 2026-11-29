@@ -162,12 +162,19 @@ def set_size(slave, width, height):
 
 
 @contextmanager
-def terminal(args, env):
+def terminal(args, env, cwd=None):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
     set_size(slave, 132, 34)
+    # Standalone Cobalt saves and restores project sessions under XDG_STATE_HOME.
+    # Never let a test touch the real state directory or inherit another run's.
+    state = None
+    if not env.get("XDG_STATE_HOME") or env.get("XDG_STATE_HOME") == os.environ.get("XDG_STATE_HOME"):
+        state = tempfile.TemporaryDirectory(prefix="cobalt-test-state-")
+        env = dict(env, XDG_STATE_HOME=state.name)
     try:
-        process = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave, env=env)
+        process = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave, env=env,
+                                   cwd=cwd)
         try:
             yield Terminal(master, slave, process), before
         finally:
@@ -177,6 +184,8 @@ def terminal(args, env):
     finally:
         os.close(master)
         os.close(slave)
+        if state is not None:
+            state.cleanup()
 
 
 def hosted(binary, root, env):
@@ -295,6 +304,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="cobalt-hosted-editor-") as tmp:
         root = Path(tmp)
         env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=str(root / "config"),
+                   XDG_STATE_HOME=str(root / "state"),
                    TERM="xterm-256color", COLORTERM="truecolor", LC_ALL="C.UTF-8")
         hosted(demo, root, env)
         standalone(cobalt, root, env)

@@ -9,6 +9,21 @@ module Test_action = Cobalt_screen.Silver_overview_tile.Test_action
 module Stage = Cobalt_screen.Silver_stage_tile
 module Connection = Cobalt_screen.Silver_overview_tile.Connection
 
+module Auto_connect : sig
+  (** Result of one Silver auto-connect attempt for the session's project. *)
+  type outcome =
+    | Connected of { name : string; project_root : string }
+    | Ambiguous of int  (** Several live offers for this project; none chosen. *)
+    | No_share of { error : string option }
+    | Failed of string  (** The single matching offer did not verify. *)
+    | Already_bound  (** An existing binding is never replaced. *)
+    | Superseded  (** A newer connect or auto-connect request, or shutdown. *)
+  [@@deriving sexp_of, equal]
+
+  (** The notice to show, as [(severity, text, history)]; [None] for [Superseded]. *)
+  val notice : outcome -> (Cobalt_error.Error.Severity.t * string * bool) option
+end
+
 type binding =
   { endpoint : string
   ; project_root : string
@@ -37,6 +52,7 @@ type t =
   ; await_change : after:int -> unit Async.Deferred.t
   ; shutdown : unit -> unit
   ; kickoff : Silver_kickoff_host.t option
+  ; auto_connect : (project_root:string -> Auto_connect.outcome Async.Deferred.t) option
   }
 (** [rows], [connection_status], [targets], [test_action], [stages], and
     [revision] are synchronous cached reads. [launch_stage] is the single revalidating stage dispatch for
@@ -50,7 +66,12 @@ type t =
      [connect] verifies a new binding before replacing the current one, and
      returns [None] for superseded requests. [hide]
     may abandon local observation, but not the command binding or pending launches.
-    [shutdown] permanently stops local observation and is idempotent. *)
+    [shutdown] permanently stops local observation and is idempotent.
+    [auto_connect] is [None] when the factory was given an explicit binding
+    (CLI flags win). Otherwise it reads the live share offers (no daemon is
+    contacted or started by the lookup), keeps those whose canonical project root
+    equals [project_root], and connects through the share path only when exactly
+    one matches and nothing is bound or connecting. It never retries. *)
 
 type factory = (test_default:(string * string option) option -> binding option -> t) option
 

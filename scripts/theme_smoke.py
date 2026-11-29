@@ -4,6 +4,7 @@
 Uses a private socket and retains ANSI captures under the system temp dir ($TMPDIR or /tmp) for diagnosis.
 The existing smoke.sh bare and palette scenarios remain independent.
 """
+import os
 from pathlib import Path
 import re
 import shutil
@@ -15,6 +16,8 @@ import time
 
 
 def main():
+    # Project sessions: never read or write the real state directory.
+    os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="cobalt-smoke-state-")
     binary = Path(sys.argv[1] if len(sys.argv) > 1 else
                   Path(__file__).resolve().parents[1] / "_build/default/bin/cobalt.exe").resolve()
     listing = subprocess.run([str(binary), "--list-themes"], input="", text=True,
@@ -26,9 +29,10 @@ def main():
     invalid = subprocess.run([str(binary), "--theme", "nonexistent-theme"], input="",
                              text=True, capture_output=True)
     assert invalid.returncode and "--list-themes" in invalid.stderr, invalid
+    # PATH defaults to "."; without a terminal the editor still refuses to start.
     missing = subprocess.run([str(binary)], input="", text=True, capture_output=True)
-    assert missing.returncode and "PATH is required" in missing.stderr, missing
-    print("ok: CLI catalog, light/dark kinds, invalid theme and required edit path")
+    assert missing.returncode and "standard input is not a terminal" in missing.stderr, missing
+    print("ok: CLI catalog, light/dark kinds, invalid theme and terminal-only editing")
 
     root = Path(tempfile.mkdtemp(prefix="theme-terminal-"))
     fixture = root / "document.txt"

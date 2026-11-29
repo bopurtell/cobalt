@@ -69,6 +69,7 @@ let decode text =
     | "COBALT_SETTINGS_5" -> 5
     | "COBALT_SETTINGS_6" -> 6
     | "COBALT_SETTINGS_7" -> 7
+    | "COBALT_SETTINGS_8" -> 8
     | _ -> failwith "malformed or unsupported settings result" in
   let completion_enabled = boolean () in
   let completion_ghost_preview = boolean () in
@@ -127,13 +128,23 @@ let decode text =
   let startup_workspace = if version >= 7 then boolean () else Settings.default.startup_workspace in
   let startup_silver_overview =
     if version >= 7 then boolean () else Settings.default.startup_silver_overview in
+  let startup_layout = if version < 8 then Settings.default.startup_layout else
+    match next () with
+    | "none" -> None
+    | "default" -> Some Settings.Startup_layout.Default
+    | "silver" -> Some Settings.Startup_layout.Silver
+    | _ -> failwith "invalid startup layout in settings result" in
+  let silver_auto_connect =
+    if version >= 8 then boolean () else Settings.default.silver_auto_connect in
+  let restore_session = if version >= 8 then boolean () else Settings.default.restore_session in
   (match !lines with
    | [ "" ] -> ()
    | _ -> failwith "malformed settings result framing");
   Settings.validate
     { completion_enabled; signature_help_enabled; completion_ghost_preview; completion_min_prefix_chars
     ; completion_prefer_local_snippets; completion_colors; line_numbers; relative_line_numbers
-    ; startup_workspace; startup_silver_overview; file_picker; theme; snippets }
+    ; startup_workspace; startup_silver_overview; startup_layout; silver_auto_connect
+    ; restore_session; file_picker; theme; snippets }
   |> Or_error.ok_exn
 ;;
 
@@ -233,7 +244,7 @@ let cacheable_environment environment =
       | None -> false)
 ;;
 
-let load_impl ?path ?cache_dir ?(api_source = Api_source.source)
+let load_impl ?project_root ?path ?cache_dir ?(api_source = Api_source.source)
     ?(getenv = Sys.getenv) ?(compiler = "ocamlc")
     ?(compile_timeout = 10.) ?(runtime_timeout = 2.) () =
   let path = match path with Some _ -> path | None -> config_path ~getenv in
@@ -318,8 +329,12 @@ let load_impl ?path ?cache_dir ?(api_source = Api_source.source)
             match compiled with
             | Error error -> return (Error error)
             | Ok () ->
+              (* The project root is an execution argument only: it is neither in the
+                 compiled program nor in the cache key, so one compiled helper serves
+                 every project. *)
               let%bind executed = run ~env ~cwd:root ~prog:(file "config.exe")
-                ~args:[file "settings.result"] ~timeout:runtime_timeout () in
+                ~args:(file "settings.result" :: Option.to_list project_root)
+                ~timeout:runtime_timeout () in
               match executed with
               | Error error -> return (Error error)
               | Ok () -> In_thread.run (fun () ->
@@ -328,7 +343,7 @@ let load_impl ?path ?cache_dir ?(api_source = Api_source.source)
       return (match result with Ok result -> result | Error exn -> Error (Exn.to_string exn))
 ;;
 
-let load ?path () = load_impl ?path ?cache_dir:(Compiled_cache.location ~getenv:Sys.getenv) ()
+let load ?project_root ?path () = load_impl ?project_root ?path ?cache_dir:(Compiled_cache.location ~getenv:Sys.getenv) ()
 
 module For_testing = struct
   let load = load_impl

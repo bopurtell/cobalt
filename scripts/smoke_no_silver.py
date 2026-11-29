@@ -62,6 +62,8 @@ def exercise(binary, scratch):
 
 
 def main():
+    # Project sessions: never read or write the real state directory.
+    os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="cobalt-smoke-state-")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, choices=range(1, 5), default=4)
     parser.add_argument("--scratch-dir", type=Path, default=Path("/tmp/opencode"))

@@ -13,6 +13,13 @@ module File_picker = struct
     ; max_total_path_bytes = 8 * 1024 * 1024 }
 end
 
+module Startup_layout = struct
+  type t =
+    | Default
+    | Silver
+  [@@deriving sexp, equal]
+end
+
 type t =
   { completion_enabled : bool
   ; signature_help_enabled : bool
@@ -24,6 +31,9 @@ type t =
   ; relative_line_numbers : bool
   ; startup_workspace : bool
   ; startup_silver_overview : bool
+  ; startup_layout : Startup_layout.t option
+  ; silver_auto_connect : bool
+  ; restore_session : bool
   ; file_picker : File_picker.t
   ; theme : string
   ; snippets : Cobalt_completion.User_snippets.operation list
@@ -41,6 +51,9 @@ let default =
   ; relative_line_numbers = false
   ; startup_workspace = false
   ; startup_silver_overview = true
+  ; startup_layout = None
+  ; silver_auto_connect = false
+  ; restore_session = true
   ; file_picker = File_picker.default
   ; theme = "vim-classic"
   ; snippets = []

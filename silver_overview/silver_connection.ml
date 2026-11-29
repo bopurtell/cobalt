@@ -389,6 +389,31 @@ module Share = struct
         with _ -> Error withdrawn)
   ;;
 
+  (* Lexical form: absolute, no empty or "." segments, no trailing slash. ".." is
+     kept, since collapsing it lexically can be wrong across symlinks. *)
+  let lexical_root path =
+    let segments =
+      String.split path ~on:'/'
+      |> List.filter ~f:(fun segment -> not (String.is_empty segment || String.equal segment "."))
+    in
+    "/" ^ String.concat ~sep:"/" segments
+  ;;
+
+  let canonical_root path =
+    if Filename.is_relative path then None
+    else
+      Some (try Filename_unix.realpath path with _ -> lexical_root path)
+  ;;
+
+  let for_project shares ~project_root:wanted =
+    In_thread.run (fun () ->
+      match canonical_root wanted with
+      | None -> []
+      | Some wanted ->
+        List.filter shares ~f:(fun share ->
+          Option.exists (canonical_root (project_root share)) ~f:(String.equal wanted)))
+  ;;
+
   let connect ?peer ?timeout share =
     match%bind revalidate share with
     | Error _ as error -> return error

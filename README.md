@@ -29,6 +29,9 @@ and status and diagnostics around the edges.*
   document, or switch to borderless Bare mode. Keep independent files in tabs.
 - **Find your place.** Fuzzy file and current-document pickers, project content
   search, and editable directory listings for working across a project.
+- **Pick up where you left off.** `cobalt` in a project reopens its last file tabs,
+  cursors, split and layout. Unsaved text is never stored; see
+  [project sessions](docs/editor_reference.md#project-sessions).
 - **Git without leaving the editor.** A lazygit/Magit-inspired view for diffs,
   staging, commits, branches, history, and merge or rebase conflicts.
 - **Language-aware editing.** Built-in highlighting for C++, Rust, Bluespec Classic and Bluespec SystemVerilog,
@@ -215,7 +218,7 @@ operations, and terminal controls. `cobalt --help` lists command-line options.
 - [Directory workspace](docs/directory_workspace.md) — browsing and filesystem operations.
 - [Pickers](docs/pickers.md) — file navigation and project search.
 - [Development](docs/development.md) — toolchain, builds, and tests.
-- [Configuration](docs/configuration.md) — OCaml settings, snippets, and completion colors.
+- [Configuration](docs/configuration.md) — OCaml settings, per-project rules, snippets, and completion colors.
 - [Release packaging](docs/releases.md) — downloadable archives, installation, and runtime requirements.
 - [Architecture](docs/architecture.md) — source layout and module boundaries.
 - [Project status](docs/project_status.md) — support, limitations, and validation notes.

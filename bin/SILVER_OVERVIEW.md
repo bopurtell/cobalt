@@ -41,6 +41,29 @@ press **Space q**.
 Labels and values stay aligned as you scroll. Lifecycle and outcome keywords
 use theme colors; identifiers and paths remain ordinary text.
 
+## Connect automatically
+
+With `Silver.set_auto_connect true` in your configuration (usually in a
+per-project rule; see `docs/configuration.md`), a standalone launch without
+`--silver-endpoint`/`--silver-project` looks up the live shares once, after the
+editor is shown, and keeps the offers whose project root is the editor's project
+root (the nearest `.git` or `dune-project` of the startup path). Both roots are
+compared after `realpath`, or lexically when a path no longer exists.
+
+- Exactly one offer: Cobalt connects through it, as if you had chosen it in
+  **Silver: Discover/Connect…**, and reports **Silver: connected to NAME (auto)**.
+- Several offers (several Silver windows share the project): nothing is chosen;
+  pick one with **Silver: Discover/Connect…**.
+- None: one quiet notice, *No Silver share for this project; open Share with
+  Cobalt… in Silver*. Cobalt does not retry.
+
+Auto-connect never starts a daemon or a catalog discovery, and never replaces an
+existing binding. A failure leaves Cobalt disconnected with the layout unchanged.
+After sharing the project in Silver, run **Silver: Reconnect (auto)** from the
+command palette to repeat the lookup; the entry is offered whenever the adapter is
+present and no `--silver-*` binding was given, whatever the setting. Explicit flags
+always win. A build without the adapter accepts the setting and does nothing.
+
 ## Show the Silver workspace
 
 Open the command palette (**Space c c**) and choose **Layout: Silver** to show

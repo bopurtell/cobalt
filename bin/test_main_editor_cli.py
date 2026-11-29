@@ -75,6 +75,7 @@ with tempfile.TemporaryDirectory(prefix="cobalt-main-cli-") as temporary, ExitSt
     subdirectory = root / "src"
     subdirectory.mkdir()
     env = dict(os.environ, HOME=temporary, XDG_CONFIG_HOME=temporary,
+               XDG_STATE_HOME=os.path.join(temporary, "state"),
                TERM="xterm-256color", LC_ALL="C.UTF-8")
     seed = root / "seed.txt"
     seed.write_bytes(b"SELECTED_EDITOR_SEED\n")

@@ -545,6 +545,19 @@ module Open_location = struct
   ;;
 end
 
+(* Document navigation for the active file, as a location request performs it:
+   finish Insert/Visual first, then jump to [position] of the resulting editor. *)
+let jump_active t ~position =
+  let t = match active_controller t with
+    | Some controller when Option.is_some (context_exit (Controller.editor controller)) ->
+      finish_context t
+    | _ -> t
+  in
+  let controller = Option.value_exn (active_controller t) in
+  let line, column = position (Controller.editor controller) in
+  Or_error.map (Controller.jump controller ~line ~column) ~f:(replace_active t)
+;;
+
 let open_location (t : t) (request : Open_location.request) =
   let open Open_location in
   let root = t.project_root in
@@ -580,16 +593,9 @@ let open_location (t : t) (request : Open_location.request) =
           match request.position with
           | None -> t, id
           | Some { line; column } ->
-            let t = match active_controller t with
-              | Some controller when Option.is_some (context_exit (Controller.editor controller)) ->
-                finish_context t
-              | _ -> t
-            in
-            let controller = Option.value_exn (active_controller t) in
             (* Activation selected the validated controller. Finishing its
                mode uses the same exit command as validation above. *)
-            let controller = Controller.jump controller ~line ~column |> Or_error.ok_exn in
-            replace_active t controller, id)
+            jump_active t ~position:(fun _ -> line, column) |> Or_error.ok_exn, id)
 ;;
 
 let show_directory ?select t path =
@@ -1007,6 +1013,120 @@ let saved t = t.saved
 let take_directory_changes t = { t with directory_changes = [] }, t.directory_changes
 let directory_changes t = t.directory_changes
 let take_closed t = { t with closed = [] }, t.closed
+
+(* Project sessions. *)
+
+let below_root ~root path =
+  if String.equal path root || not (Resource.within ~root path) then None
+  else
+    let prefix = if String.is_suffix root ~suffix:"/" then root else root ^ "/" in
+    String.chop_prefix path ~prefix
+;;
+
+let snapshot_buffers t ~root : Project_session.Buffers.t =
+  let root = normalize t root in
+  let other_slot = Option.filter t.editor_split ~f:(fun split ->
+    not (Option.equal Buffer_id.equal t.active (Some split.other))) in
+  let files = List.filter_map (ordered_buffers t) ~f:(fun b ->
+    if not (Controller.Kind.equal (Controller.kind b.controller) File) then None
+    else Option.map (Editor.path (Controller.editor b.controller)) ~f:(fun path ->
+      (* The other editor slot shows its own cursor for its buffer. *)
+      let controller = match other_slot with
+        | Some split when Buffer_id.equal split.other b.id ->
+          pane_controller t ~secondary:(not split.active_secondary) b.id
+        | _ -> b.controller in
+      let editor = Controller.editor controller in
+      let line, column = Editor.display_position_of_offset editor (Editor.cursor editor)
+        |> Result.ok |> Option.value ~default:(1, 1) in
+      let path = Option.value (below_root ~root path) ~default:path in
+      b.id, { Project_session.Tab.path; line; column })) in
+  let index id = Option.bind id ~f:(fun id ->
+    List.findi files ~f:(fun _ (b, _) -> Buffer_id.equal b id) |> Option.map ~f:fst) in
+  let active = match index t.active with
+    | Some _ as active -> active
+    | None -> if List.is_empty files then None else Some 0 in
+  let split = Option.bind other_slot ~f:(fun split ->
+    Option.bind (index (Some split.other)) ~f:(fun other ->
+      if Option.equal Int.equal (Some other) active then None
+      else Some { Project_session.Buffers.other; active_secondary = split.active_secondary })) in
+  { tabs = List.map files ~f:snd; active; split }
+;;
+
+module Restored = struct
+  type t =
+    { opened : int
+    ; skipped : (string * Error.t) list
+    }
+  [@@deriving sexp_of]
+end
+
+(* Same document navigation as [open_location], but a position the retained text
+   no longer reaches is clamped to the last line / the end of its line. *)
+let clamped_position t ~line ~column editor =
+  let text = Editor.text editor in
+  (* The empty line after a final newline is not a line of the file. *)
+  let count = Text_buffer.line_count text in
+  let last = if count > 1 && String.is_empty (Text_buffer.line_text text (count - 1)) then count - 1 else count in
+  let line = Int.clamp_exn line ~min:1 ~max:last in
+  let width = Cell_layout.Index.total_width (Text_buffer.line_layout text ~width:t.cell_width (line - 1)) in
+  line, Int.clamp_exn column ~min:1 ~max:(width + 1)
+;;
+
+let restore_tab t ~root (tab : Project_session.Tab.t) =
+  Or_error.try_with_join (fun () ->
+    let path = if Filename.is_relative tab.path then Resource.normalize ~cwd:root tab.path
+      else normalize t tab.path in
+    let regular () =
+      match Core_unix.stat path with
+      | { st_kind = S_REG; _ } -> Ok ()
+      | _ -> Or_error.error_s [%message "Not a regular file" path]
+      | exception Core_unix.Unix_error (ENOENT, _, _) -> Or_error.error_s [%message "File no longer exists" path]
+      | exception exn -> Or_error.error_s [%message "Cannot open" path (exn : exn)] in
+    (* Retained buffers are activated as they are, even when missing on disk. Never
+       start reading a FIFO or device. *)
+    let checked = if Option.is_some (find_resource t path) then Ok () else regular () in
+    Or_error.bind checked ~f:(fun () ->
+      let validate c =
+        if Controller.Kind.equal (Controller.kind c) File then Ok ()
+        else Or_error.error_s [%message "Not a file" path] in
+      Or_error.map (open_or_activate ~must_exist:true ~validate t path) ~f:(fun (t, id) ->
+        let t = match jump_active t ~position:(clamped_position t ~line:tab.line ~column:tab.column) with
+          | Ok t -> t
+          | Error _ -> t in
+        t, id)))
+;;
+
+let restore_buffers t ~root (saved : Project_session.Buffers.t) =
+  let root = normalize t root in
+  let t, ids, skipped = List.fold saved.tabs ~init:(t, [], []) ~f:(fun (t, ids, skipped) tab ->
+    match restore_tab t ~root tab with
+    | Ok (t, id) -> t, Some id :: ids, skipped
+    | Error error -> t, None :: ids, (tab.path, error) :: skipped) in
+  let ids = Array.of_list (List.rev ids) in
+  let restored i = if i >= 0 && i < Array.length ids then ids.(i) else None in
+  let restored_active = Option.first_some (Option.bind saved.active ~f:restored)
+    (Array.find_map ids ~f:Fn.id) in
+  let arrange t active =
+    let split = Option.bind saved.split ~f:(fun split ->
+      Option.bind (restored split.other) ~f:(fun other ->
+        Option.some_if (not (Buffer_id.equal other active)) (other, split.active_secondary))) in
+    let plain () = Or_error.ok (activate t active) |> Option.value ~default:t in
+    match split with
+    | None -> plain ()
+    | Some (other, active_secondary) ->
+      let t = if Option.is_some t.editor_split then close_editor_split t else t in
+      (* [split_with] puts its argument in the active secondary slot. *)
+      let split = if active_secondary
+        then Or_error.bind (activate t other) ~f:(fun t -> split_with t active)
+        else Or_error.bind (activate t active) ~f:(fun t ->
+          Or_error.bind (split_with t other) ~f:focus_other_editor) in
+      (match split with Ok t -> t | Error _ -> plain ())
+  in
+  let t = match restored_active with
+    | None -> t
+    | Some active -> Option.value (Option.try_with (fun () -> arrange t active)) ~default:t in
+  t, { Restored.opened = Array.count ids ~f:Option.is_some; skipped = List.rev skipped }
+;;
 
 module For_testing = struct
   let save_directory t id ~before_mutation =
