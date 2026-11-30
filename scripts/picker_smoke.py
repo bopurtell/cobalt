@@ -308,7 +308,9 @@ def main():
         assert (root / "target.txt").read_text() == "padding\n" * 80 + "界\tneedle\n"
         # A directory startup has no file tab; picker acceptance creates one using
         # the same retained startup project root, then content search uses it too.
-        send(f"{shlex.quote(str(binary))} --no-lsp .; "
+        # --no-restore: earlier launches here saved this project's session, and a
+        # directory startup would otherwise restore their tabs over the browser.
+        send(f"{shlex.quote(str(binary))} --no-lsp --no-restore .; "
              "printf '%s' $? > exit-directory; stty -g > after-directory\n")
         wait("Directory")
         files("beta")
