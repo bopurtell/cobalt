@@ -50,7 +50,8 @@ and repository snapshot offer the package family above. Cobalt requires
 The explicit `opam install --deps-only` command above is a setup step you run
 if needed. `install.sh` itself does not create or change switches, add opam
 repositories, or install opam/system dependencies. Neither Silver nor an ASIC
-provider, ripgrep, or language servers are prerequisites for basic editing.
+provider, ripgrep, GitHub CLI (`gh`), or language servers are prerequisites for
+basic editing.
 An OCaml compiler on your runtime `PATH` is optional unless you use executable
 [`config.ml`](configuration.md).
 

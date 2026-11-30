@@ -89,7 +89,9 @@ python3 -B -m unittest discover -s packaging/tests -p test_package_release.py
 
 The terminal suites use tmux and PTYs; the check script gives them an empty
 `XDG_CONFIG_HOME` so personal Cobalt settings do not change the screens under
-test. The LSP and Silver checks use local
+test. The GitHub workspace smoke (`dune build @scripts/smoke-github`)
+also runs an offline fake `gh` executable and checks PR and CI flows without
+contacting GitHub. The LSP and Silver checks use local
 fixtures, without a graphical desktop or running service. For interoperability
 with a separately built Silver daemon and client, see the
 [live acceptance commands](../examples/silver_overview/README.md).

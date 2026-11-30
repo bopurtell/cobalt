@@ -285,6 +285,8 @@ let default =
     ; git 'c' (Request_view { view = vcs; request = "commit-finish" })
     ; git 'a' (Request_view { view = vcs; request = "commit-abort" })
     ; git 'l' (Request_view { view = vcs; request = "file-log" })
+    ; git 'p' (Focus_view (View_id.of_string "github-pr"))
+    ; git 'r' (Focus_view (View_id.of_string "github-actions"))
     ; [ leader; Key.char 'c'; Key.char 'c' ], View Open_palette
     ; [ leader; Key.char '/' ], View Toggle_terminal
     ; [ leader; Key.char 't'; Key.char '+' ], View (Adjust_terminal_size 1)

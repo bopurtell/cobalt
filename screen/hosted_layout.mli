@@ -2,7 +2,7 @@
     surface; modals, pickers and directory navigation are opened by commands. *)
 
 module View : sig
-  type t = Problems | History | Language_servers | Vcs
+  type t = Problems | History | Language_servers | Vcs | Github_pr | Github_actions
   [@@deriving sexp, equal]
 end
 

@@ -304,6 +304,7 @@ Backend details and focused checks are in [`terminal/README.md`](../terminal/REA
 | Normal | `Space g t` / `Space g s` / `Space g h` | Move the VCS view to a tab / the split, or close it |
 | Normal | `Space g c` / `Space g a` | In a commit message opened from the VCS view (`c`): commit it / abort it |
 | Normal | `Space g l` | Show the current file's history in the VCS view, opening and focusing it (see [Browsing history](#browsing-history)) |
+| Normal | `Space g p` / `Space g r` | Open GitHub Pull Requests / Actions (see [GitHub workspaces](#github-workspaces)) |
 | Normal | `Space v R` / `Space v K` | Restart the diagnostic source (ocamllsp, slang-server, or `--synthetic-checker`), or crash the synthetic one (provisional keys) |
 | Normal | `Space l i` | Open live Language servers status; also search `lsp` in the palette |
 | Normal (file) | `K` | Hover: show server-provided type/documentation information |
@@ -1368,6 +1369,76 @@ leaves active problems alone. The focused list follows the newest entry until yo
 `j/k`, `gg/G`, `Ctrl-d/u` select, `yy` copies an entry, `e`/`Enter` opens it as
 read-only text (below), and `X` clears the history. Escape, Tab, and `Space v …`
 behave as in problems.
+
+### GitHub workspaces
+
+The Pull Requests and Actions views connect to the GitHub repository associated
+with the project. They require the [GitHub CLI](https://cli.github.com/) on
+`PATH`, with access to that repository. Set up and verify authentication in a
+shell (including a Tile Term):
+
+```sh
+gh auth login
+gh auth status
+```
+
+Cobalt uses the CLI's existing authentication. Local Git operations remain
+available in the VCS view independently of GitHub authentication.
+
+Open the views with `Space g p` (Pull Requests) or `Space g r` (Actions), or
+choose **GitHub: Pull requests** or **GitHub: Actions** from the command palette.
+
+GitHub data represents the remote repository. CI runs operate on revisions
+pushed to GitHub, so saving or committing changes locally does not make them
+part of a remote run. Manual dispatch is available for workflows configured
+with `workflow_dispatch`.
+
+#### Pull requests
+
+Select a PR with `j` / `k`, press `Enter` to read its description, checks,
+changed files, discussion and reviews, and press `Tab` to switch between
+details and the diff. Escape returns to the list. The diff supports Cobalt's
+read-only text navigation and selection.
+
+| Pull request keys | Action |
+| --- | --- |
+| `R` | Refresh |
+| `F` | Cycle open, closed and all PRs |
+| `/` (list) | Filter PRs by number, title or author |
+| `/` / `n` (details or diff) | Search text / find next match |
+| `N` / `E` | Create a PR / edit its title and description |
+| `C` | Comment on the selected PR |
+| `A` / `X` | Approve / request changes |
+| `I` (diff) | Comment on the line under the cursor |
+| `]` / `[` (diff) | Next / previous hunk |
+| `}` / `{` (diff) | Next / previous changed file |
+| `O` | Check out the selected PR locally |
+| `M` (details or diff) | Choose merge, squash or rebase, then confirm |
+
+Checkout checks for local changes and unsaved buffers. Merging requires
+inspecting the PR first, and checks that its head has not changed since
+inspection. Both operations ask for confirmation. GitHub enforces repository
+permissions and merge requirements.
+
+#### Actions
+
+Use `j` / `k` to select a run and `Enter` to inspect its jobs; press `Enter`
+on a job to see its steps. Escape returns to the preceding level.
+
+| Actions keys | Action |
+| --- | --- |
+| `r` | Refresh runs and job status |
+| `l` / `L` | View all logs / failed-step logs for the selected run or job |
+| `/` / `n` (logs or steps) | Search text / find next match |
+| `d` | Dispatch a workflow with a ref and JSON inputs |
+| `c` | Cancel the selected run |
+| `f` / `F` | Rerun failed jobs / rerun all jobs |
+| `a` | Download run artifacts to a specified directory |
+
+Actions refreshes automatically every 10 seconds while visible and idle.
+The list contains the latest 50 runs. Run logs are generally
+available once the relevant job has completed. For manual dispatch of Cobalt's
+`ci.yml`, inputs can be supplied as `{"cold":true,"release_tag":""}`.
 
 ### VCS view
 

@@ -84,6 +84,8 @@ module Input : sig
         dropped when no view owns the job (unknown, or after its [Finished]).
         Consecutive [Vcs] inputs are one step ({!apply_all}). Never reaches the
         editor. *)
+    | Github_actions_poll
+    (** Refresh the Actions view if it is currently allocated on screen. *)
   [@@deriving sexp_of]
 end
 
@@ -582,6 +584,7 @@ val minor_layout
 (** Whether the allocated checklist paints an active spinner marker, excluding
     clipped rows and cells covered by an opaque floating view. *)
 val silver_stage_spinner_visible : t -> width:int -> height:int -> bool
+val github_actions_visible : t -> width:int -> height:int -> bool
 
 (** Resolve a supporting view's shared shell in either layer. [floating] names
     the transient view and its already computed layout; [None] for that layout

@@ -155,6 +155,8 @@ let%expect_test "the default catalog, with shortcuts derived from bindings" =
     vcs.commit-finish              VCS: finish commit
     vcs.commit-abort               VCS: abort commit
     vcs.file-log                   VCS: history of this file
+    github-pr.open                 GitHub: Pull requests
+    github-actions.open            GitHub: Actions
     conflict.keep-upper            Conflict: keep upper (ours)            Space x u
     conflict.keep-lower            Conflict: keep lower (theirs)          Space x l
     conflict.keep-both             Conflict: keep both                    Space x a

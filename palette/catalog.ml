@@ -435,6 +435,16 @@ let default =
         ~title:"VCS: history of this file"
         ~keywords:[ "git"; "log"; "history"; "file"; "follow" ]
         (Request_view { view = vcs; request = "file-log" })
+    ; view
+        ~id:"github-pr.open"
+        ~title:"GitHub: Pull requests"
+        ~keywords:[ "github"; "git"; "pr"; "review" ]
+        (Focus_view (View_id.of_string "github-pr"))
+    ; view
+        ~id:"github-actions.open"
+        ~title:"GitHub: Actions"
+        ~keywords:[ "github"; "git"; "ci"; "workflow"; "runs" ]
+        (Focus_view (View_id.of_string "github-actions"))
     ; editor
         ~id:"conflict.keep-upper"
         ~title:"Conflict: keep upper (ours)"

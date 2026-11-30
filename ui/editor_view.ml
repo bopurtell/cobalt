@@ -144,15 +144,23 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
     ~f:(fun host -> host.File_picker_host.runtime) in
   (* The VCS view looks for a repository from the startup directory. Without a
      runner it is known only by id, so Space g reports why nothing opens. *)
-  let vcs_entry = match vcs with
+  let vcs_entries = match vcs with
     | Some _ ->
       let cwd = if Filename.is_relative starting_directory
         then Filename.concat (Core_unix.getcwd ()) starting_directory
         else starting_directory in
-      Vcs_view.entry ~cwd ()
+      [ Vcs_view.entry ~cwd ()
+      ; Github_pr_view.entry ~cwd ()
+      ; Github_actions_view.entry ~cwd ()
+      ]
     | None ->
-      View_registry.Entry.unavailable Vcs_view.id ~title:"VCS"
-        ~notice:"VCS unavailable in this session" in
+      [ View_registry.Entry.unavailable Vcs_view.id ~title:"VCS"
+          ~notice:"VCS unavailable in this session"
+      ; View_registry.Entry.unavailable Github_pr_view.id ~title:"GitHub: Pull requests"
+          ~notice:"GitHub unavailable in this session"
+      ; View_registry.Entry.unavailable Github_actions_view.id ~title:"GitHub: Actions"
+          ~notice:"GitHub unavailable in this session"
+      ] in
   let initial_ui = match content_picker, file_picker with
     | Some _, Some _ -> invalid_arg "Only one initial picker host is allowed"
     | Some host, None -> host.Content_picker_host.initial_ui
@@ -162,12 +170,11 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
          ~smear_enabled ?bare ?theme ?buffer_presentation ?report
         ~source_attached:(Option.is_some source)
         ~views:
-           [ Silver_overview_host.entry silver_overview
+           ([ Silver_overview_host.entry silver_overview
            ; Silver_overview_host.stage_entry silver_overview
           ; Silver_kickoff_host.entry (Option.bind silver_overview ~f:(fun host -> host.kickoff))
           ; Silver_kickoff_host.review_entry (Option.bind silver_overview ~f:(fun host -> host.kickoff))
-          ; vcs_entry
-           ] controller in
+           ] @ vcs_entries) controller in
   let configuration_path = Option.value_or_thunk configuration_path ~default:(fun () ->
     match Cobalt_config_runtime.Loader.config_path ~getenv:Sys.getenv with
     | Some path -> Ok path
@@ -962,6 +969,26 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
          graph;
        Bonsai.return ()
    in
+     let actions_visible =
+       (let%arr model and visible and { Dimensions.width; height } = dimensions in
+        visible && Ui_state.github_actions_visible model ~width ~height)
+       |> Bonsai.cutoff ~equal:Bool.equal
+     in
+     let (_ : unit Bonsai.t) =
+       match%sub actions_visible with
+       | false -> Bonsai.return ()
+       | true ->
+         Bonsai.Clock.every
+           ~when_to_start_next_effect:`Every_multiple_of_period_non_blocking
+           ~trigger_on_activate:false
+           (Bonsai.return (Time_ns.Span.of_int_sec 10))
+           (let%arr inject and visible and { Dimensions.width; height } = dimensions in
+            if visible && Ui_state.github_actions_visible !current_ui ~width ~height
+            then inject [ Ui_state.Input.Github_actions_poll ]
+            else Effect.Ignore)
+           graph;
+         Bonsai.return ()
+     in
      let stage_spinner_visible =
        (let%arr model and visible and { Dimensions.width; height } = dimensions in
         visible && Ui_state.silver_stage_spinner_visible model ~width ~height)

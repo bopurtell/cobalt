@@ -34,6 +34,8 @@ and status and diagnostics around the edges.*
   [project sessions](docs/editor_reference.md#project-sessions).
 - **Git without leaving the editor.** A lazygit/Magit-inspired view for diffs,
   staging, commits, branches, history, and merge or rebase conflicts.
+- **GitHub in the workspace.** Inspect pull requests and GitHub Actions runs
+  through native views using the optional GitHub CLI (`gh`).
 - **Language-aware editing.** Built-in highlighting for C++, Rust, Bluespec Classic and Bluespec SystemVerilog,
   OCaml, Verilog, SystemVerilog, and GAS assembly. Attached language servers supply completion,
   hover, definitions and references; OCaml also supports signature help and
@@ -94,6 +96,11 @@ another application. Keep the source visible alongside the change you're
 reviewing.
 
 ![Cobalt with OCaml source and completion on the left, Git files, branches and commits in the middle, and a colored README diff on the right.](docs/images/daily-git.png)
+
+**`Space g p`** opens GitHub pull requests; **`Space g r`** opens GitHub
+Actions. Inspect reviews, CI jobs and logs without leaving Cobalt. See
+[GitHub workspaces](docs/editor_reference.md#github-workspaces) for setup and
+commands.
 
 ## Find code without losing your place
 
@@ -172,7 +179,7 @@ an OCaml/opam installation: highlighting assets and terminal emulation are embed
 
 The currently tested build targets **Linux x86-64 with glibc 2.38 or newer**
 (built on Ubuntu 24.04). It is not a universal static binary. Git, ripgrep, language
-servers, and `ocamlc` for evaluating `config.ml` are optional external tools for
+servers, `gh` for GitHub, and `ocamlc` for evaluating `config.ml` are optional external tools for
 their respective features.
 
 From the development checkout, create a download package with:
@@ -201,6 +208,7 @@ this command.
 | `Space o` | Show the file's parent in the main area / return to file |
 | `Space b n` / `Space b p` | Next / previous file tab |
 | `Space g g` | Open the Git view |
+| `Space g p` / `Space g r` | Open GitHub pull requests / Actions |
 | `Space l i` | Inspect attached language servers and their status |
 | `K` / `gd` / `gD` / `gr` | Hover / declaration / definition / references |
 | `Ctrl-o` / `Ctrl-i` | Jump back / forward |

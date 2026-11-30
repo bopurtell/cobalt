@@ -56,7 +56,8 @@ in
 Cobalt_hosted.component ~layout startup ~dimensions ~visible ~focused graph
 ```
 
-Supported hosted views are `Problems`, `History`, `Language_servers`, and `Vcs`.
+Supported hosted views are `Problems`, `History`, `Language_servers`, `Vcs`,
+`Github_pr`, and `Github_actions`.
 Use `Band` for the bottom band, `Tab` for an initially inactive tab, `Split` for
 a single pane beside the document, and `Hidden` (or omit the view) to start
 closed. Band and tab order follows the list. Optional `status` and `split`

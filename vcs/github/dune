@@ -1,0 +1,6 @@
+(library
+ (name cobalt_vcs_github)
+ (package cobalt)
+ (libraries cobalt_vcs cobalt_vcs_git core yojson)
+ (preprocess
+  (pps ppx_jane)))

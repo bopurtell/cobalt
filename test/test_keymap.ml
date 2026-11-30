@@ -1965,6 +1965,8 @@ let%expect_test "Space g places and focuses the VCS view; g c, g a and g l are i
     Space g c  (View(Request_view(view vcs)(request commit-finish)))
     Space g a  (View(Request_view(view vcs)(request commit-abort)))
     Space g l  (View(Request_view(view vcs)(request file-log)))
+    Space g p  (View(Focus_view github-pr))
+    Space g r  (View(Focus_view github-actions))
     |}];
   let t = run (create "abc") (keys " g") in
   show_position t;

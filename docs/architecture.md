@@ -29,7 +29,7 @@ frames. Bonsai_term adapts terminal events and displays those frames.
 | `file_picker/` | Project file discovery/matching and Async floating-picker runtime |
 | `line_picker/` | Bounded fuzzy search over current in-memory document lines |
 | `content_picker/` | On-disk literal search provider and Async floating-picker runtime |
-| `vcs/` | VCS model, Git command builders and parsers, and Async job runner |
+| `vcs/` | VCS model, Git and GitHub command builders and parsers, and Async job runner |
 | `terminal/` | PTY shell host, vendored libvterm emulator, and UI-independent terminal protocol |
 | `screen/` | Screen geometry, workspace state, and frame rendering |
 | `ui/` | Bonsai_term frontend, event adapter, theme, and asynchronous host integration |
@@ -65,6 +65,11 @@ Asynchronous producers deliver events into the UI state transition. Requests
 leave as data and are submitted to their hosts after the transition. File and
 content pickers, diagnostic sources, the VCS runner, and Tile Terms use these
 boundaries to keep process and I/O ownership separate from screen rendering.
+
+The GitHub PR and Actions views use the same registered-view job interface as
+the Git view. The `vcs/github/` backend prepares CLI arguments and parses
+results without performing I/O; the existing runner executes `gh` in the
+background using its configured authentication.
 
 The optional [Silver overview](../silver_overview/README.md) follows the same
 boundary. `bin/composition/` selects the Silver adapter or a stub. The adapter

@@ -1,7 +1,7 @@
 open! Core
 
 module View = struct
-  type t = Problems | History | Language_servers | Vcs
+  type t = Problems | History | Language_servers | Vcs | Github_pr | Github_actions
   [@@deriving sexp, equal]
 
   let id = function
@@ -9,6 +9,8 @@ module View = struct
     | History -> History_tile.id
     | Language_servers -> Language_servers_tile.id
     | Vcs -> Vcs_view.id
+    | Github_pr -> Github_pr_view.id
+    | Github_actions -> Github_actions_view.id
   ;;
 end
 

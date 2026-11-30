@@ -145,6 +145,7 @@ module Input = struct
     | Line_picker_work of int
     | Content_picker_snapshot of (Cobalt_content_picker.Model.snapshot [@sexp.opaque])
     | Vcs of Cobalt_vcs.Event.t
+    | Github_actions_poll
   [@@deriving sexp_of]
 end
 
@@ -2057,6 +2058,21 @@ let minor_layout t ~width ~height id =
   if View_id.equal id status_id || View_id.equal id document_id
   then None
   else view_layout_in t (workspace t ~width ~height) id
+;;
+
+let github_actions_visible t ~width ~height =
+  not t.exited && has_document t && view_visible t Github_actions_view.id
+  && View_registry.installed t.views Github_actions_view.id
+  && Option.exists (minor_layout t ~width ~height Github_actions_view.id)
+       ~f:(fun layout ->
+         let content = layout.content in
+         content.width > 0 && content.height > 0
+         && not (Option.exists (effective_floating None t ~width ~height) ~f:(fun (_, overlay) ->
+           Option.exists overlay ~f:(fun overlay ->
+             let outer = overlay.outer in
+             outer.x <= content.x && outer.y <= content.y
+             && outer.x + outer.width >= content.x + content.width
+             && outer.y + outer.height >= content.y + content.height))))
 ;;
 
 let silver_stage_spinner_visible t ~width ~height =
@@ -7106,6 +7122,13 @@ and apply_regular_inner t ~width ~height (input : Input.t) =
   | Pointer _ | Key_at _ | Toggle_tick _ | Terminal _ | Terminal_update _ | Terminal_session_update _ | Terminal_key _ | Terminal_key_at _ | Terminal_tick _ -> assert false
   | Source event -> receive_all t ~width ~height [ event ], Running
   | Vcs event -> receive_jobs t ~width ~height [ event ], Running
+  | Github_actions_poll ->
+    let t =
+      if github_actions_visible t ~width ~height
+      then signal_view t ~width ~height Github_actions_view.id (Request "poll")
+      else t
+    in
+    t, Running
      | File_preview _ | File_picker_snapshot _ | File_picker_update _ | File_picker_work _ | File_picker_accept _ | Content_picker_accept _ | Line_picker_work _ | Content_picker_snapshot _ -> assert false
   | Animation_tick now ->
     let dt =
@@ -7142,7 +7165,7 @@ and apply_regular_inner t ~width ~height (input : Input.t) =
           feed t ~width ~height (Key key)
         | Key key -> route ~width ~height t key
          | Pointer _ | Key_at _ | Toggle_tick _ | Terminal _ | Terminal_update _ | Terminal_session_update _ | Terminal_key _ | Terminal_key_at _ | Terminal_tick _ -> assert false
-       | Animation_tick _ | Resize | Source _ | Vcs _ | File_preview _ | File_picker_snapshot _ | File_picker_update _ | File_picker_work _ | File_picker_accept _ | Content_picker_accept _ | Line_picker_work _ | Content_picker_snapshot _ -> assert false
+       | Animation_tick _ | Resize | Source _ | Vcs _ | Github_actions_poll | File_preview _ | File_picker_snapshot _ | File_picker_update _ | File_picker_work _ | File_picker_accept _ | Content_picker_accept _ | Line_picker_work _ | Content_picker_snapshot _ -> assert false
     in
     let t =
       let before = Controller.editor before_controller and after = Controller.editor t.controller in
