@@ -45,6 +45,7 @@ type hosted =
   ; open_location : Cobalt_app.Session.Open_location.request
       -> (Cobalt_app.Buffer_id.t, [ `Closed | `Open of Cobalt_app.Session.Open_location.failure ]) Result.t Effect.t
     (** Serialized with host input, using the live session, including while hidden. *)
+  ; open_directory : string -> unit Core.Or_error.t Effect.t
   ; shutdown : unit -> unit Effect.t
     (** Ends this session without saving, and waits for its shutdown. Idempotent. *)
   ; closed : bool

@@ -48,6 +48,7 @@ type t =
   ; open_location :
       Open_location.request ->
       (Open_location.buffer_id, Open_location.failure) result Bonsai_term.Effect.t
+  ; open_directory : string -> unit Core.Or_error.t Bonsai_term.Effect.t
   ; shutdown : unit -> unit Bonsai_term.Effect.t
   ; closed : bool
   }
@@ -59,7 +60,7 @@ let component ?layout ?set_clipboard ?on_toggle_terminal ?appearance
       ?host_commands ?on_host_command startup
       ~dimensions ~visible ~focused graph
   in
-  let%arr { view; cursor; handle_event; open_location; shutdown; closed }
+  let%arr { view; cursor; handle_event; open_location; open_directory; shutdown; closed }
     : Cobalt_ui.Editor_view.hosted = hosted
   in
   let open_location request =
@@ -68,5 +69,5 @@ let component ?layout ?set_clipboard ?on_toggle_terminal ?appearance
       | Error `Closed -> Error Open_location.Session_exited
       | Error (`Open failure) -> Error failure)
   in
-  { view; cursor; handle_event; open_location; shutdown; closed }
+  { view; cursor; handle_event; open_location; open_directory; shutdown; closed }
 ;;

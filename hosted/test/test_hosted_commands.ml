@@ -24,6 +24,7 @@ let run ~root ~enabled =
   let commands = Bonsai.Expert.Var.create fixture in
   let focused = Bonsai.Expert.Var.create true in
   let opened = ref false and closed = ref false and calls = ref [] in
+  let directory_result = ref None in
   let host_commands = if enabled then Some (Bonsai.Expert.Var.value commands) else None in
   let on_host_command =
     if not enabled then None
@@ -34,6 +35,7 @@ let run ~root ~enabled =
   in
   let startup = Cobalt_hosted.open_project root |> Or_error.ok_exn in
   let path = Filename.concat root "document.txt" in
+  Out_channel.write_all path ~data:"seed\n";
   let handle =
     Bonsai_term_test.create_handle_generic ~initial_dimensions:dimensions
       ~to_view_with_handler:(fun (pane : Cobalt_hosted.t) ->
@@ -46,6 +48,8 @@ let run ~root ~enabled =
               | Ok _ -> opened := true
               | Error failure ->
                 raise (Error.to_exn (Cobalt_hosted.Open_location.to_error failure)))
+        | `Directory path ->
+          Effect.map (pane.open_directory path) ~f:(fun result -> directory_result := Some result)
         | `Shutdown -> Effect.map (pane.shutdown ()) ~f:(fun () -> closed := true))
       (fun ~dimensions (local_ graph) ->
         Cobalt_hosted.component ?host_commands ?on_host_command startup ~dimensions
@@ -90,7 +94,28 @@ let run ~root ~enabled =
       send Escape;
       expect_calls []);
     Bonsai_term_test.do_actions handle [ `Open ];
-    let%map () = wait_for "document open" (fun () -> display (); !opened) in
+    let%bind () = wait_for "document open" (fun () -> display (); !opened) in
+    type_ "iDIRTY";
+    let browse path =
+      directory_result := None;
+      Bonsai_term_test.do_actions handle [ `Directory path ];
+      let%map () = wait_for "directory open" (fun () -> display (); Option.is_some !directory_result) in
+      Option.value_exn !directory_result
+    in
+    let%bind result = browse path in
+    assert (Result.is_error result);
+    assert (contains "DIRTYseed");
+    assert (contains "INSERT");
+    let%bind result = browse (Filename.concat root "owner") in
+    Or_error.ok_exn result;
+    assert (contains "owner-entry.txt");
+    opened := false;
+    Bonsai_term_test.do_actions handle [ `Open ];
+    let%map () = wait_for "document reopen" (fun () -> display (); !opened) in
+    assert (contains "DIRTYseed");
+    assert (contains "NORMAL");
+    type_ "u";
+    assert (contains "seed");
     open_palette "ov";
      assert (Bool.equal enabled (contains_host_overview ()));
     send Escape;
@@ -170,11 +195,15 @@ let run ~root ~enabled =
 let () =
   let root = Filename_unix.temp_dir "cobalt-hosted-commands" "" in
   let path = Filename.concat root "document.txt" in
+  let owner = Filename.concat root "owner" in
+  Core_unix.mkdir owner;
+  let entry = Filename.concat owner "owner-entry.txt" in
+  Out_channel.write_all entry ~data:"owner\n";
   Out_channel.write_all path ~data:"seed\n";
   Exn.protect
     ~f:(fun () ->
       Thread_safe.block_on_async_exn (fun () ->
         let%bind () = run ~root ~enabled:true in
         run ~root ~enabled:false))
-    ~finally:(fun () -> Core_unix.unlink path; Core_unix.rmdir root)
+    ~finally:(fun () -> Core_unix.unlink entry; Core_unix.rmdir owner; Core_unix.unlink path; Core_unix.rmdir root)
 ;;

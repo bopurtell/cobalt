@@ -317,6 +317,7 @@ val status_id : Cobalt_tile.View_id.t
 val controller : t -> Cobalt_app.Controller.t
 val session : t -> Cobalt_app.Session.t
 val show_directory : ?select:string -> t -> width:int -> height:int -> string -> t Or_error.t
+val open_directory : t -> width:int -> height:int -> string -> t Or_error.t
 val has_document : t -> bool
 
 (** Hide the exact currently focused workspace tile (or the palette's caller).

@@ -108,6 +108,7 @@ type hosted =
   ; handle_event : Event.t -> unit Effect.t
   ; open_location : Cobalt_app.Session.Open_location.request
       -> (Cobalt_app.Buffer_id.t, [ `Closed | `Open of Cobalt_app.Session.Open_location.failure ]) Result.t Effect.t
+  ; open_directory : string -> unit Core.Or_error.t Effect.t
   ; shutdown : unit -> unit Effect.t
   ; closed : bool
   }
@@ -405,6 +406,10 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
          | Inactive, `Shutdown -> stop (); model
          | Inactive, `Open_location (_, reply) -> answer reply (Error `Closed); model
          | _, `Open_location (_, reply) when stopped () -> answer reply (Error `Closed); model
+         | Inactive, `Open_directory (_, reply) ->
+           answer reply (Core.Or_error.error_string "Session has exited"); model
+         | _, `Open_directory (_, reply) when stopped () ->
+           answer reply (Core.Or_error.error_string "Session has exited"); model
          | Inactive, _ -> model
           | _, _ when stopped () -> model
            | Active ({ Dimensions.width; height }, set_clipboard, on_toggle_terminal, host_commands, on_host_command, accepts_input), action ->
@@ -463,6 +468,10 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
                  (match Ui_state.open_location model ~width ~height request with
                   | Error failure -> answer reply (Error (`Open failure)); model
                   | Ok (model, id) -> answer reply (Ok id); model)
+               | `Open_directory (path, reply) ->
+                 (match Ui_state.open_directory model ~width ~height path with
+                  | Error error -> answer reply (Error error); model
+                  | Ok model -> answer reply (Ok ()); model)
                | `Session_loaded loaded ->
                  Frame.Cache.invalidate render_cache;
                  (match project_session with
@@ -479,7 +488,7 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
                   | `Words _ | `Snippets _ | `Configuration _ | `Navigation_preview _ | `Harness _ | `Bsc _
                    | `Silver_changed | `Silver_feedback _ | `Silver_connections _ | `Silver_auto_connect _
                    | `Silver_connect_result _ | `Session_loaded _ | `Session_notice _
-                  | `Shutdown | `Lost_input | `Open_location _ -> []
+                  | `Shutdown | `Lost_input | `Open_location _ | `Open_directory _ -> []
                | `Inputs inputs -> inputs
                | `Event _ when not accepts_input -> []
                | `Event (event, at) ->
@@ -1004,11 +1013,16 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
      let%bind.Effect () = inject_action (`Open_location (request, reply)) in
      Effect.of_deferred_thunk (fun () -> Async.Ivar.read reply)
    in
+   let open_directory path =
+     let%bind.Effect reply = Effect.of_thunk Async.Ivar.create in
+     let%bind.Effect () = inject_action (`Open_directory (path, reply)) in
+     Effect.of_deferred_thunk (fun () -> Async.Ivar.read reply)
+   in
    let shutdown () =
      let%bind.Effect () = inject_action `Shutdown in
      Effect.of_deferred_thunk (fun () -> Async.Ivar.read finished)
    in
-   { view; cursor; handle_event; open_location; shutdown; closed }
+   { view; cursor; handle_event; open_location; open_directory; shutdown; closed }
 ;;
 
 let hosted ?layout ?terminal ?snippets ?configuration ?startup_configuration ?configuration_path

@@ -7349,6 +7349,23 @@ let show_directory ?select t ~width ~height path =
   let t = finalize_completion t in
   Or_error.map (Session.show_directory ?select (session t) path) ~f:(fun session -> adopt_session (leave_bare t) session ~width ~height)
 ;;
+let open_directory t ~width ~height path =
+  let open Or_error.Let_syntax in
+  let%bind () =
+    Or_error.try_with (fun () ->
+      if Filename.is_relative path
+      then failwith "Directory path must be absolute";
+      if not (Poly.equal (Core_unix.stat path).st_kind Core_unix.S_DIR)
+      then failwith "Path is not a directory")
+  in
+  (* Like hosted open_location, validate before changing the live editing
+     context. Session.show_directory finishes that context on success. *)
+  let%map session = Session.show_directory (session t) path in
+  let session = Session.set_directory_placement session Major in
+  let t = return_to_document (file_tab (leave_bare t)) in
+  let t = { t with host = Host.invalidate_paste t.host document_id } in
+  adopt_session t session ~width ~height
+;;
 let close_buffer t ~width ~height id ~force =
   let t = finalize_completion t in
   let t, closed = close_buffer_state t ~width ~height id ~force in

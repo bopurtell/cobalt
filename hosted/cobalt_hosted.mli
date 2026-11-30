@@ -50,6 +50,9 @@ type t =
   ; open_location :
       Open_location.request ->
       (Open_location.buffer_id, Open_location.failure) result Bonsai_term.Effect.t
+  ; open_directory : string -> unit Core.Or_error.t Bonsai_term.Effect.t
+    (** Show an existing absolute directory in Oil's main area, including while
+        hidden, retaining the mounted project root and live buffers. *)
   ; shutdown : unit -> unit Bonsai_term.Effect.t
   ; closed : bool
   }
