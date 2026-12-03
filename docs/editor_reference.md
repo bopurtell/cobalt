@@ -2456,7 +2456,7 @@ starts with the default layout.
 
 ### Colors and safe display
 
-Cobalt includes **54 themes: 35 dark and 19 light**. Vim Classic is the default;
+Cobalt includes **66 themes: 44 dark and 22 light**. Vim Classic is the default;
 Midnight, Crimson, Ember, and Glacier retain their original colors. Other palettes are
 curated designs or adaptations rather than exact ports of upstream themes. Examples
 include Abyss, Moss, Orchid, Cobalt Room, Paper, Porcelain, Terminal Amber,
@@ -2503,6 +2503,16 @@ The **Gothicana** family adapts the palette of
 | `gothicana-moonlight` | Dark | Brighter lavender text and more readable syntax |
 | `gothicana-obsidian` | Dark | Near-black surfaces with cool purple accents |
 | `gothicana-porcelain` | Light | Pale lavender paper with deep violet ink |
+
+The Genshin Impact-inspired **Mavuika** family draws on scarlet hair, golden
+flames, and black riding gear, with distinct search and selection colors.
+
+| Theme ID | Kind | Character |
+| --- | --- | --- |
+| `mavuika` | Dark | Deep scarlet surfaces, coral keywords and golden functions |
+| `mavuika-inferno` | Dark | Burning red surfaces, vivid orange and bright flame-gold |
+| `mavuika-obsidian` | Dark | Near-black surfaces, soft scarlet and amber accents |
+| `mavuika-dawn` | Light | Warm golden paper with deep scarlet and ochre syntax |
 
 `Space v T` or **Choose theme** in the command palette opens a framed floating
 chooser in workspace, zen, or bare. It starts on the current theme; `*` marks the

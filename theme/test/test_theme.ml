@@ -139,7 +139,7 @@ let%test_unit "semantic overrides are exact, independent, last-wins and immutabl
 ;;
 
 let%test_unit "registry is total, valid, distinct, and normalized" =
-  assert (List.length Theme.all = 62);
+  assert (List.length Theme.all = 66);
   assert (String.equal (Theme.id Theme.default) "vim-classic");
   assert (not (List.contains_dup (List.map Theme.all ~f:Theme.id) ~compare:String.compare));
   List.iter Theme.all ~f:(fun theme ->
@@ -188,8 +188,8 @@ let%test_unit "Vim, Solarized, and metallic palettes retain their registry ident
       let theme = Option.value_exn (Theme.find id) in
       assert (String.equal (Theme.title theme) title);
       assert (Theme.Kind.equal (Theme.kind theme) kind));
-  assert (List.count Theme.all ~f:(fun t -> Theme.Kind.equal (Theme.kind t) Dark) = 41);
-  assert (List.count Theme.all ~f:(fun t -> Theme.Kind.equal (Theme.kind t) Light) = 21);
+  assert (List.count Theme.all ~f:(fun t -> Theme.Kind.equal (Theme.kind t) Dark) = 44);
+  assert (List.count Theme.all ~f:(fun t -> Theme.Kind.equal (Theme.kind t) Light) = 22);
   let vim = Option.value_exn (Theme.find "vim-classic") in
   List.iter [ Theme.Role.Background; Backdrop; Current_line ] ~f:(fun role ->
     assert (Poly.equal (Theme.color vim role) (0, 0, 0)));
@@ -227,6 +227,44 @@ let%test_unit "Orokin variants retain gold accents and readable syntax and overl
           assert (Float.(contrast (Theme.color theme fg) (Theme.color theme bg) >= 4.5))));
   assert (Option.equal Theme.equal (Theme.find " Orokin_Light ") (Theme.find "orokin-light"));
   assert (Option.equal Theme.equal (Theme.find "Orokin Dark") (Theme.find "orokin-dark"))
+;;
+
+let%test_unit "Mavuika variants have distinct grounds and readable fiery accents" =
+  List.iter
+    [ "mavuika", "Mavuika", Theme.Kind.Dark, (33, 20, 22)
+    ; "mavuika-inferno", "Mavuika Inferno", Dark, (43, 16, 16)
+    ; "mavuika-obsidian", "Mavuika Obsidian", Dark, (16, 14, 17)
+    ; "mavuika-dawn", "Mavuika Dawn", Light, (255, 242, 223) ]
+    ~f:(fun (id, title, kind, background) ->
+      let theme = Option.value_exn (Theme.find id) in
+      let color = Theme.color theme in
+      assert (String.equal (Theme.title theme) title);
+      assert (Theme.Kind.equal (Theme.kind theme) kind);
+      assert (Poly.equal (color Background) background);
+      assert (Option.equal Theme.equal (Theme.find (" " ^ title ^ " ")) (Some theme));
+      List.iter
+        [ Theme.Role.Foreground; Syntax_keyword; Syntax_string; Syntax_number
+        ; Syntax_comment; Syntax_type; Syntax_function; Syntax_module; Syntax_constant
+        ; Normal_accent; Insert_accent; Warning; Error; Diff_added; Diff_removed; Diff_hunk ]
+        ~f:(fun role ->
+          List.iter [ Theme.Role.Background; Current_line ] ~f:(fun bg ->
+            let ratio = contrast (color role) (color bg) in
+            if Float.(ratio < 4.5) then
+              raise_s [%message "Mavuika contrast too low" (id : string)
+                (role : Theme.Role.t) (bg : Theme.Role.t) (ratio : float)]));
+      List.iter
+        [ Theme.Role.Selection_foreground, Theme.Role.Selection_background
+        ; Search_foreground, Search_background
+        ; Search_current_foreground, Search_current_background ]
+        ~f:(fun (fg, bg) -> assert (Float.(contrast (color fg) (color bg) >= 4.5)));
+      let red, green, blue = color Normal_accent in
+      assert (red > green && green > blue - 20);
+      let red, green, blue = color Insert_accent in
+      assert (red > green && green > blue);
+      assert (not (Poly.equal (color Diff_added) (color Diff_removed)));
+      assert (not (List.contains_dup
+        (List.map [ Theme.Role.Selection_background; Search_background
+                  ; Search_current_background ] ~f:color) ~compare:Poly.compare)))
 ;;
 
 let%test_unit "original Linen and Sandstone palettes remain unchanged" =

@@ -429,11 +429,44 @@ let gothicana_variants =
       ; Special, List.nth_exn values 12 ])
 ;;
 
+(* Mavuika's scarlet hair, golden flames and black riding gear from Genshin
+   Impact inspire these original palettes. Green additions stay distinct from
+   fiery removals, and selection and search use independent warm overlays. *)
+let mavuika_themes =
+  let palettes : (string * string * Kind.t * int list * (Role.t * int) list) list =
+  [ "mavuika", "Mavuika", Kind.Dark,
+    [0x211416;0x352024;0x57343a;0xb59a91;0xd4ada0;0xffe5ce;0xffefdf;0xfff7ec;0xff797d;0xffa76a;0xffd477;0xaedb99;0x84d4cb;0xffb653;0xff8874;0xc99570],
+    [ Normal_accent, 0xff8874; Block_cursor, 0xff8874
+    ; Insert_accent, 0xffd477; Selection_background, 0x713137; Selection_foreground, 0xfff7ec
+    ; Search_background, 0xffb653; Search_current_background, 0xffe3a0 ]
+  ; "mavuika-inferno", "Mavuika Inferno", Dark,
+    [0x2b1010;0x411b16;0x682d20;0xc29a87;0xe1b5a0;0xffe4bc;0xffefd4;0xfff8e8;0xff7975;0xffb075;0xffdf80;0xc3e396;0x9ed7d0;0xffcb59;0xff9360;0xea9d66],
+    [ Normal_accent, 0xff9360; Block_cursor, 0xff9360
+    ; Insert_accent, 0xffdf80; Selection_background, 0x813719; Selection_foreground, 0xfff8e8
+    ; Search_background, 0xff9d55; Search_current_background, 0xffecaa ]
+  ; "mavuika-obsidian", "Mavuika Obsidian", Dark,
+    [0x100e11;0x211b20;0x392d36;0xa89a9c;0xc8b5af;0xf0ddce;0xf9ebdf;0xfff6ee;0xf77c87;0xf4b189;0xe8c47c;0xa9cfa7;0x91c9cc;0xe7ac68;0xef938d;0xbe937b],
+    [ Normal_accent, 0xef938d; Block_cursor, 0xef938d
+    ; Insert_accent, 0xe8c47c; Selection_background, 0x56333d; Selection_foreground, 0xfff6ee
+    ; Search_background, 0xe7ac68; Search_current_background, 0xffdda0 ]
+  ; "mavuika-dawn", "Mavuika Dawn", Light,
+    [0xfff2df;0xf5e3ca;0xe2c6aa;0x785340;0x654335;0x43251f;0x331a19;0x241211;0xa02838;0x944412;0x795204;0x386837;0x216761;0x93461a;0xa33224;0x9b542c],
+    [ Normal_accent, 0xa33224; Block_cursor, 0xa33224
+    ; Insert_accent, 0x795204; Selection_background, 0xf2b6a0; Selection_foreground, 0x43251f
+    ; Search_background, 0xffcf77; Search_foreground, 0x43251f
+    ; Search_current_background, 0xa33224; Search_current_foreground, 0xfff2df ]
+  ] in
+  List.map palettes ~f:(fun (id, title, kind, values, overrides) ->
+    of_base16 ~id ~title ~kind ~palette:(Array.of_list_map values ~f:rgb)
+    |> fun t -> with_overrides t overrides)
+;;
+
 let all =
   [ midnight; crimson; ember; glacier
    ; vim_classic; solarized_light; linen_solar; sandstone_solar
    ; orokin_light; orokin_dark; gothicana ]
   @ gothicana_variants
+  @ mavuika_themes
   @ List.map curated ~f:(fun (id, title, kind, values) ->
     of_base16 ~id ~title ~kind ~palette:(Array.of_list_map values ~f:rgb))
 ;;
