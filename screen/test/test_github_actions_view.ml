@@ -170,7 +170,7 @@ module Workspace = struct
     fst (finish registry (List.hd_exn listing.jobs) runs)
   ;;
 
-  let content registry =
+  let content ?(rows = 20) ?(width = 100) registry =
     Registry.render
       registry
       View.id
@@ -179,8 +179,8 @@ module Workspace = struct
       ~focused:true
       ~notice:None
       ~pending:None
-      ~rows:20
-      ~width:100
+      ~rows
+      ~width
     |> Option.value_exn
   ;;
 
@@ -189,6 +189,81 @@ module Workspace = struct
       String.concat (List.map row ~f:(fun span -> span.Cobalt_screen.Span.text)))
   ;;
 end
+
+let%test_unit "Actions dashboard frames, semantic badges and independent matrix jobs" =
+  let open Workspace in
+  let module Screen = Cobalt_screen in
+  let registry =
+    open_runs
+      {|[{"databaseId":123,"workflowName":"Cobalt CI","displayTitle":"Native build","status":"in_progress","headBranch":"main","headSha":"123abc"},{"databaseId":122,"workflowName":"Cobalt CI","displayTitle":"Linux checks","status":"completed","conclusion":"success"},{"databaseId":121,"workflowName":"Cobalt CI","displayTitle":"Native tests","status":"completed","conclusion":"failure"}]|}
+  in
+  let has rows substring style =
+    List.exists rows ~f:(List.exists ~f:(fun (s : Screen.Span.t) ->
+      Screen.Style.equal s.style style && String.is_substring s.text ~substring))
+  in
+  let rows = (content registry).body in
+  assert (has rows "in_progress" Warning);
+  assert (has rows "success" Diff_added);
+  assert (has rows "failure" Error);
+  assert (has rows "#122 Linux checks" Status);
+  assert (has rows "#121 Native tests" Status);
+  let registry, loading = run registry "inspect" in
+  let registry, _ =
+    finish registry (List.hd_exn loading.jobs)
+      {|{"status":"in_progress","jobs":[{"databaseId":45,"name":"Cobalt CI native (ubuntu-24.04)","status":"completed","conclusion":"success","steps":[{"name":"compile","status":"completed","conclusion":"success"},{"name":"Build and test this checkout","status":"completed","conclusion":"success"}]},{"databaseId":46,"name":"Cobalt CI native (ubuntu-26.04)","status":"in_progress","steps":[{"name":"compile","status":"in_progress"}]}]}|}
+  in
+  let wide = (content ~width:120 registry).body in
+  assert (has wide "ubuntu-24.04" Status);
+  assert (has wide "ubuntu-26.04" Status);
+  assert (has wide "├─" Hint);
+  assert (has wide "└─" Hint);
+  assert (has wide "compile" Status);
+  assert (has wide "Job overview" Border_focused);
+  assert (List.exists wide ~f:(fun row ->
+    has [ row ] "Job overview" Border_focused && has [ row ] "Steps" Title));
+  let roomy = (content ~width:128 registry).body in
+  assert (List.exists roomy ~f:(fun row ->
+    has [ row ] "success" Diff_added && has [ row ] "Build and test this checkout" Status));
+  let medium = (content ~width:85 registry).body in
+  assert (has medium "ubuntu-24.04" Status);
+  assert (has medium "ubuntu-26.04" Status);
+  assert (has medium "compile" Status);
+  assert (has medium "Steps" Title);
+  let compact = (content ~width:75 registry).body in
+  assert (List.exists compact ~f:(fun row ->
+    has [ row ] "✓" Diff_added
+    && not (has [ row ] "success" Diff_added)
+    && has [ row ] "Build and test this checkout" Status));
+  let clipped = (content ~width:65 registry).body in
+  assert (List.exists clipped ~f:(fun row ->
+    has [ row ] "Build and test" Status && has [ row ] ">" Hint));
+  let narrow = (content ~width:45 ~rows:20 registry).body in
+  assert (has narrow "ubuntu-24.04" Status);
+  assert (has narrow "ubuntu-26.04" Status);
+  assert (has narrow "Steps" Title);
+  List.iter [ 120, 20; 100, 20; 85, 20; 65, 14; 45, 20; 45, 8; 5, 1; 0, 10; 10, 0; 0, 0 ]
+    ~f:(fun (width, rows) ->
+      let rendered = (content ~width ~rows registry).body in
+      assert (List.length rendered = rows);
+      List.iter rendered ~f:(fun row -> assert (Screen.Span.total_width row = width)));
+  let registry, _ = run registry "next" in
+  let registry, logs = run registry "failed-logs" in
+  let spec = command (List.hd_exn (List.hd_exn logs.jobs).steps) in
+  assert (List.mem spec.args "46" ~equal:String.equal);
+  assert (List.mem spec.args "--log-failed" ~equal:String.equal);
+  let registry, _ = finish registry (List.hd_exn logs.jobs) "first\nsecond\nthird" in
+  assert (Option.is_some (Registry.text_view registry View.id));
+  let registry, search = run registry "search" in
+  assert (Option.is_some search.ask);
+  let registry, found = answer registry (Text "second") in
+  assert (Option.is_some found);
+  let view = Option.value_exn (Registry.text_view registry View.id) in
+  assert (Cobalt_tile.Text_view.cursor view = 6);
+  let registry, _ = escape registry in
+  let registry, _ = run registry "inspect" in
+  let text = Option.value_exn (Registry.text_view registry View.id) in
+  assert (String.is_substring (Cobalt_tile.Text_view.text text) ~substring:"ubuntu-26.04")
+;;
 
 let%test_unit "Actions confirms mutations and ignores stale read reports" =
   let open Workspace in
@@ -290,14 +365,14 @@ let%test_unit "Actions preserves run identity through reorder, job refresh, and 
       (List.hd_exn refresh.jobs)
       {|[{"databaseId":22,"workflowName":"Second","status":"completed","conclusion":"success"},{"databaseId":11,"workflowName":"First","status":"completed"}]|}
   in
-  assert (String.is_substring (content registry).title ~substring:"completed success");
+  assert (List.exists (body registry) ~f:(String.is_substring ~substring:"success"));
   let registry, _ =
     finish
       registry
       (List.hd_exn jobs.jobs)
       {|{"status":"completed","conclusion":"failure","jobs":[{"databaseId":222,"name":"job of second","status":"completed"}]}|}
   in
-  assert (String.is_substring (content registry).title ~substring:"completed failure");
+  assert (List.exists (body registry) ~f:(String.is_substring ~substring:"failure"));
   let registry, _ = run registry "back" in
   let registry, cancel = run registry "cancel" in
   (match cancel.ask with

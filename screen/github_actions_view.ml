@@ -6,6 +6,7 @@ module Nav = Cobalt_tile.Navigation
 module Text = Cobalt_tile.Text_view
 module Outcome = View_registry.Outcome
 module Ask = View_registry.Ask
+module Ui = Github_ui
 
 let id = Cobalt_tile.View_id.of_string "github-actions"
 let spec = Cobalt_tile.Spec.read_only_text id ~title:"GitHub Actions"
@@ -55,32 +56,90 @@ type action =
   | Text of Text.Action.t
   | Finished of Job.Report.t
 
-let rows t =
-  match t.run with
-  | None ->
-    List.map t.runs ~f:(fun (r : A.run) ->
-      ( r.id
-      , sprintf
-          "%s [%s %s] %s %s — %s"
-          r.workflow
-          r.status
-          r.conclusion
-          r.branch
-          (String.prefix r.sha 12)
-          r.title ))
-  | Some _ ->
-    List.map t.jobs ~f:(fun (j : A.job) ->
-      j.id, sprintf "%s [%s %s]" j.name j.status j.conclusion)
-;;
-
 let run_keys t = List.map t.runs ~f:(fun (r : A.run) -> r.id)
 let job_keys t = List.map t.jobs ~f:(fun (j : A.job) -> j.id)
-let selection t = if Option.is_some t.run then t.job_selection else t.run_selection
+
+module Layout = struct
+  type t =
+    { runs : Geometry.Rect.t option
+    ; overview : Geometry.Rect.t option
+    ; jobs : Geometry.Rect.t option
+    ; steps : Geometry.Rect.t option
+    }
+
+  let compute ~width ~rows ~inspecting =
+    let width = Int.max 0 width and rows = Int.max 0 rows in
+    let rect x y width height = Some { Geometry.Rect.x; y; width; height } in
+    if width >= (if inspecting then 110 else 80) && rows >= (if inspecting then 11 else 9)
+    then (
+      let left = Int.clamp_exn (width / 3) ~min:32 ~max:52 in
+      let x = left + 1 in
+      let right = width - x in
+      let overview = rect x 0 right (if inspecting then 6 else rows) in
+      let jobs_width = Int.max 41 (right / 2) in
+      { runs = rect 0 0 left rows
+      ; overview
+      ; jobs = if inspecting then rect x 7 jobs_width (rows - 7) else None
+      ; steps =
+          if inspecting
+          then rect (x + jobs_width + 1) 7 (right - jobs_width - 1) (rows - 7)
+          else None
+      })
+    else if inspecting && width >= 65 && rows >= 11
+    then (
+      let jobs_width = Int.max 41 (width / 2) in
+      { runs = None
+      ; overview = rect 0 0 width 6
+      ; jobs = rect 0 7 jobs_width (rows - 7)
+      ; steps = rect (jobs_width + 1) 7 (width - jobs_width - 1) (rows - 7)
+      })
+    else if inspecting && rows >= 11
+    then (
+      let overview_height = if rows >= 18 then 6 else 0 in
+      let top = if overview_height > 0 then overview_height + 1 else 0 in
+      let jobs_height = (rows - top - 1) / 2 in
+      { runs = None
+      ; overview = if overview_height > 0 then rect 0 0 width overview_height else None
+      ; jobs = rect 0 top width jobs_height
+      ; steps = rect 0 (top + jobs_height + 1) width (rows - top - jobs_height - 1)
+      })
+    else if not inspecting && rows >= 14
+    then (
+      let top = rows / 2 in
+      { runs = rect 0 0 width top
+      ; overview = rect 0 (top + 1) width (rows - top - 1)
+      ; jobs = None
+      ; steps = None
+      })
+    else
+      { runs = if inspecting then None else rect 0 0 width rows
+      ; overview = None
+      ; jobs = if inspecting then rect 0 0 width rows else None
+      ; steps = None
+      }
+  ;;
+
+  let content r =
+    let policy : Tile_shell.Policy.t =
+      { padding = 0; min_content_width = 4; min_content_height = 1; bare_labels = false }
+    in
+    (Tile_shell.layout policy r).content
+  ;;
+
+  let capacity rect = Option.value_map rect ~default:0 ~f:(fun r -> (content r).height)
+
+  let width rect = Option.value_map rect ~default:0 ~f:(fun r -> (content r).width)
+end
 
 let fit t ~rows ~width =
+  let layout = Layout.compute ~width ~rows ~inspecting:(Option.is_some t.run) in
   { t with
-    run_selection = Nav.Selection.fit t.run_selection (run_keys t) ~equal:Int.equal ~rows
-  ; job_selection = Nav.Selection.fit t.job_selection (job_keys t) ~equal:Int.equal ~rows
+    run_selection =
+      Nav.Selection.fit t.run_selection (run_keys t) ~equal:Int.equal
+        ~rows:(Layout.capacity layout.runs)
+  ; job_selection =
+      Nav.Selection.fit t.job_selection (job_keys t) ~equal:Int.equal
+        ~rows:(Layout.capacity layout.jobs)
   ; text = Option.map t.text ~f:(Text.fit ~rows ~width)
   }
 ;;
@@ -284,6 +343,7 @@ let perform t controller ~context:_ ~rows:height ~width action =
              }) )
   | Move _ when loading_logs t -> message "Escape cancels the pending log request"
   | Move motion ->
+    let layout = Layout.compute ~width ~rows:height ~inspecting:(Option.is_some t.run) in
     (match t.run with
      | None ->
        done_
@@ -293,7 +353,7 @@ let perform t controller ~context:_ ~rows:height ~width action =
                t.run_selection
                (run_keys t)
                ~equal:Int.equal
-               ~rows:height
+                ~rows:(Layout.capacity layout.runs)
                motion
          }
      | Some _ ->
@@ -304,7 +364,7 @@ let perform t controller ~context:_ ~rows:height ~width action =
                t.job_selection
                (job_keys t)
                ~equal:Int.equal
-               ~rows:height
+                ~rows:(Layout.capacity layout.jobs)
                motion
          })
   | Mutate mutation ->
@@ -542,33 +602,141 @@ let empty_state t =
      | Some _, Some _ -> "No jobs reported for this run yet.")
 ;;
 
-let render t _ ~hotkey_hints ~focused:_ ~notice ~pending ~width ~rows:height
+let result status conclusion = if String.is_empty conclusion then status else conclusion
+
+let badge status conclusion = Ui.badge (result status conclusion)
+
+let prefix selected =
+  Ui.spans [ (if selected then Style.Title else Style.Hint), (if selected then "› " else "  ") ]
+;;
+
+let run_rows t ~width =
+  List.drop t.runs t.run_selection.top
+  |> List.mapi ~f:(fun i (r : A.run) ->
+    prefix (i + t.run_selection.top = t.run_selection.index)
+    @ badge r.status r.conclusion
+    @ Ui.spans [ Status, sprintf " #%d %s" r.id r.title ]
+    @ (if String.is_empty r.branch then [] else Ui.spans [ Hint, " · " ^ r.branch ])
+    |> Span.keep_left ~n:width ~marker_style:Hint)
+;;
+
+let overview_rows t =
+  match selected_run t with
+  | None -> [ Ui.spans [ Hint, empty_state t ] ]
+  | Some r ->
+    let completed =
+      List.count t.jobs ~f:(fun (j : A.job) -> String.equal j.status "completed")
+    in
+    [ Ui.spans [ Title, sprintf "%s  #%d " r.workflow r.id ] @ badge r.status r.conclusion
+    ; Ui.spans [ Status, r.title ]
+    ; Ui.spans [ Hint, "branch "; Status, r.branch; Hint, "  commit "; Status, String.prefix r.sha 12 ]
+    ; Ui.spans
+       [ Hint,
+          (if Option.is_some t.run
+           then
+             if List.is_empty t.jobs
+             then "└─ " ^ empty_state t
+             else sprintf "└─ Jobs  %d/%d complete" completed (List.length t.jobs)
+           else "Enter to load job overview") ]
+    ]
+;;
+
+let status_name_row ~width ~prefix badge name =
+  let name = Ui.spans [ Status, " " ^ name ] in
+  let full = prefix @ badge @ name in
+  let spans =
+    if Span.total_width full <= width then full else prefix @ Span.take badge ~n:1 @ name
+  in
+  Span.keep_left spans ~n:width ~marker_style:Hint
+;;
+
+let job_rows t ~width =
+  let total = List.length t.jobs in
+  List.drop t.jobs t.job_selection.top
+  |> List.mapi ~f:(fun i (j : A.job) ->
+    let index = i + t.job_selection.top in
+    let branch =
+      prefix (index = t.job_selection.index)
+      @ Ui.spans [ Hint, (if index = total - 1 then "└─ " else "├─ ") ]
+    in
+    status_name_row ~width ~prefix:branch (badge j.status j.conclusion) j.name)
+;;
+
+let step_rows t ~width =
+  match selected_job t with
+  | None -> [ Ui.spans [ Hint, "Select a job to see its steps" ] ]
+  | Some job ->
+    let completed =
+      List.count job.steps ~f:(fun (s : A.step) -> String.equal s.status "completed")
+    in
+    let heading =
+      if width <= 0 then []
+      else
+        let view = Text.create ~cell_width:Cell_map.width job.name in
+        Tile_text.text_view view ~width ~rows:(Text.row_count view ~width)
+        |> List.map ~f:(List.map ~f:(fun (span : Span.t) ->
+          if Style.equal span.style Status then { span with style = Title } else span))
+    in
+    (badge job.status job.conclusion
+     @ Ui.spans [ Hint, sprintf "  %d/%d steps" completed (List.length job.steps) ])
+    :: heading
+    @ (if List.is_empty job.steps
+        then [ Ui.spans [ Hint, "No steps reported yet" ] ]
+        else
+          List.map job.steps ~f:(fun (s : A.step) ->
+            status_name_row ~width ~prefix:[] (badge s.status s.conclusion) s.name))
+;;
+
+let dashboard t ~width ~rows ~focused =
+  let inspecting = Option.is_some t.run in
+  let layout = Layout.compute ~width ~rows ~inspecting in
+  let part rect ~title ~focused lines =
+    Option.map rect ~f:(fun (r : Geometry.Rect.t) ->
+      r, Ui.panel ~title ~focused ~width:r.width ~height:r.height lines)
+  in
+  let list_or_empty lines =
+    if List.is_empty lines then [ Ui.spans [ Hint, empty_state t ] ] else lines
+  in
+  let parts =
+    List.filter_opt
+      [ part layout.runs ~title:(sprintf "Runs · %d" (List.length t.runs))
+          ~focused:(focused && not inspecting)
+          (list_or_empty (run_rows t ~width:(Layout.width layout.runs)))
+      ; part layout.overview ~title:"Run overview" ~focused:false (overview_rows t)
+      ; part layout.jobs ~title:(sprintf "Job overview · %d" (List.length t.jobs))
+          ~focused:(focused && inspecting)
+          (list_or_empty (job_rows t ~width:(Layout.width layout.jobs)))
+      ; part layout.steps ~title:"Steps · selected job" ~focused:false
+          (step_rows t ~width:(Layout.width layout.steps))
+      ]
+  in
+  List.init (Int.max 0 rows) ~f:(fun y ->
+    List.fold parts ~init:[ Span.blank Status (Int.max 0 width) ]
+      ~f:(fun row ((r : Geometry.Rect.t), lines) ->
+        if y < r.y || y >= r.y + r.height
+        then row
+        else
+          match List.nth lines (y - r.y) with
+          | Some line -> Span.overlay row ~x:r.x ~width:r.width line
+          | None -> row))
+;;
+
+let render t _ ~hotkey_hints ~focused ~notice ~pending ~width ~rows:height
   : Tile_shell.Content.t
   =
   let t = fit t ~rows:height ~width in
   let body =
     match t.text with
     | Some view -> Tile_text.text_view view ~width ~rows:height
-    | None when List.is_empty (rows t) ->
-      if height > 0 then [ Tile_text.row Status (empty_state t) ~width ] else []
-    | None ->
-      let selection = selection t in
-      List.take (List.drop (rows t) selection.top) height
-      |> List.mapi ~f:(fun i (_, label) ->
-        Tile_text.item Status label ~width ~selected:(i + selection.top = selection.index))
+    | None -> dashboard t ~width ~rows:height ~focused
   in
   let title =
     "GitHub Actions"
     ^ Option.value_map t.repo ~default:"" ~f:(fun r -> ": " ^ r.name)
-    ^ Option.value_map t.run ~default:"" ~f:(fun r ->
-      sprintf
-        " / %s #%d [%s %s] %s %s"
-        r.workflow
-        r.id
-        r.status
-        r.conclusion
-        r.branch
-        (String.prefix r.sha 12))
+    ^ (let layout = Layout.compute ~width ~rows:height ~inspecting:(Option.is_some t.run) in
+       if Option.is_some t.text || Option.is_none layout.overview
+       then Option.value_map t.run ~default:"" ~f:(fun r -> sprintf " / %s #%d" r.workflow r.id)
+       else "")
   in
   let default =
     let feedback = Option.map t.feedback ~f:(function Notice s | Read_error s -> s) in

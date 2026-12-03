@@ -10,11 +10,19 @@ from pathlib import Path
 REPO = "octocat/cobalt-smoke"
 URL = f"https://github.com/{REPO}"
 USER = {"login": "octocat", "name": "Octo Cat", "is_bot": False}
-CHECK = {"name": "build", "context": "build", "state": "SUCCESS",
-         "status": "COMPLETED", "conclusion": "SUCCESS", "bucket": "pass",
-         "workflow": "CI", "link": f"{URL}/actions/runs/501",
-         "detailsUrl": f"{URL}/actions/runs/501", "__typename": "CheckRun",
-         "startedAt": "2025-01-02T10:00:00Z", "completedAt": "2025-01-02T10:01:00Z"}
+WORKFLOW_NAME = "Cobalt native CI"
+
+
+def check(job_id, name, conclusion, bucket):
+    return {"name": name, "status": "COMPLETED", "conclusion": conclusion,
+            "state": conclusion, "bucket": bucket, "workflow": WORKFLOW_NAME,
+            "link": f"{URL}/actions/runs/501/job/{job_id}",
+            "detailsUrl": f"{URL}/actions/runs/501/job/{job_id}", "__typename": "CheckRun",
+            "startedAt": "2025-01-02T10:00:00Z", "completedAt": "2025-01-02T10:01:00Z"}
+
+
+CHECKS = [check(601, "native (ubuntu-24.04)", "SUCCESS", "pass"),
+          check(602, "native (ubuntu-26.04)", "FAILURE", "fail")]
 PR = {
     "id": "PR_smoke", "number": 42, "title": "Smoke pull request",
     "body": "Deterministic pull request description", "author": USER,
@@ -22,31 +30,57 @@ PR = {
     "baseRefName": "main", "headRefOid": "a" * 40, "url": f"{URL}/pull/42",
     "createdAt": "2025-01-01T10:00:00Z", "updatedAt": "2025-01-02T10:00:00Z",
     "mergedAt": None, "closedAt": None, "mergeable": "MERGEABLE",
-    "mergeStateStatus": "CLEAN", "reviewDecision": "APPROVED",
+    "mergeStateStatus": "BLOCKED", "reviewDecision": "APPROVED",
     "additions": 1, "deletions": 1, "changedFiles": 1,
     "labels": [], "assignees": [], "reviewRequests": [], "reviews": [],
-    "comments": [], "commits": [], "statusCheckRollup": [CHECK],
+    "comments": [], "commits": [], "statusCheckRollup": CHECKS,
     "files": [{"path": "a.txt", "additions": 1, "deletions": 1}],
     "headRepository": {"name": "cobalt-smoke", "nameWithOwner": REPO},
     "headRepositoryOwner": {"login": "octocat"}, "isCrossRepository": False,
 }
-JOB = {
-    "databaseId": 601, "name": "build", "status": "completed",
-    "conclusion": "success", "startedAt": "2025-01-02T10:00:00Z",
-    "completedAt": "2025-01-02T10:01:00Z", "url": f"{URL}/actions/runs/501/job/601",
-    "steps": [{"number": 1, "name": "Compile", "status": "completed",
-               "conclusion": "success", "startedAt": "2025-01-02T10:00:00Z",
-               "completedAt": "2025-01-02T10:01:00Z"}],
-}
+
+
+def job(job_id, name, conclusion, step_conclusions):
+    return {
+        "databaseId": job_id, "name": name, "status": "completed",
+        "conclusion": conclusion, "startedAt": "2025-01-02T10:00:00Z",
+        "completedAt": "2025-01-02T10:01:00Z",
+        "url": f"{URL}/actions/runs/501/job/{job_id}",
+        "steps": [{"number": number, "name": step, "status": "completed",
+                   "conclusion": result, "startedAt": "2025-01-02T10:00:00Z",
+                   "completedAt": "2025-01-02T10:01:00Z"}
+                  for number, (step, result) in enumerate(step_conclusions, 1)],
+    }
+
+
+SETUP_STEPS = [
+    ("Set up job", "success"),
+    ("Check out the selected revision", "success"),
+    ("Prepare the Linux build host", "success"),
+    ("Check cache policy and workflow triggers", "success"),
+    ("Calculate the toolchain key", "success"),
+    ("Restore exact toolchain", "success"),
+    ("Provision compiler and third-party dependencies", "skipped"),
+    ("Verify restored toolchain", "success"),
+    ("Save newly provisioned toolchain", "skipped"),
+]
+BUILD_STEPS = ["Build and test this checkout", "Package and verify this checkout",
+               "Upload verified packages"]
+JOBS = [
+    job(601, "native (ubuntu-24.04)", "success",
+        SETUP_STEPS + [(step, "success") for step in BUILD_STEPS]),
+    job(602, "native (ubuntu-26.04)", "failure",
+        SETUP_STEPS + list(zip(BUILD_STEPS, ["failure", "skipped", "skipped"]))),
+]
 RUN = {
-    "databaseId": 501, "number": 17, "attempt": 1, "name": "CI",
-    "workflowName": "CI", "workflowDatabaseId": 701, "event": "push",
+    "databaseId": 501, "number": 17, "attempt": 1, "name": WORKFLOW_NAME,
+    "workflowName": WORKFLOW_NAME, "workflowDatabaseId": 701, "event": "pull_request",
     "displayTitle": "Smoke workflow run", "headBranch": "main", "headSha": "a" * 40,
-    "status": "completed", "conclusion": "success", "url": f"{URL}/actions/runs/501",
+    "status": "completed", "conclusion": "failure", "url": f"{URL}/actions/runs/501",
     "createdAt": "2025-01-02T10:00:00Z", "updatedAt": "2025-01-02T10:01:00Z",
-    "startedAt": "2025-01-02T10:00:00Z", "jobs": [JOB],
+    "startedAt": "2025-01-02T10:00:00Z", "jobs": JOBS,
 }
-WORKFLOW = {"id": 701, "databaseId": 701, "name": "CI", "path": ".github/workflows/ci.yml",
+WORKFLOW = {"id": 701, "databaseId": 701, "name": WORKFLOW_NAME, "path": ".github/workflows/ci.yml",
             "state": "active"}
 
 
@@ -93,9 +127,11 @@ def main():
         emit(PR if "43" not in args else dict(PR, number=43, title="Another smoke PR"))
     elif cmd == ("pr", "checks"):
         if "--json" in args:
-            emit([CHECK])
+            emit(CHECKS)
         else:
-            print("build\tpass\t1m\t" + CHECK["link"])
+            for item in CHECKS:
+                print(f"{item['name']}\t{item['bucket']}\t1m\t{item['link']}")
+        sys.exit(1)
     elif cmd == ("pr", "diff"):
         print("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n"
               "@@ -1 +1 @@\n-old smoke line\n+new smoke line")
@@ -104,7 +140,16 @@ def main():
                         displayTitle="Another smoke run", conclusion="failure")])
     elif cmd == ("run", "view"):
         if "--log" in args or "--log-failed" in args:
-            print("build\tCompile\t2025-01-02T10:00:30Z deterministic smoke log")
+            selected = JOBS
+            if "--job" in args:
+                job_id = args[args.index("--job") + 1]
+                selected = [item for item in JOBS if str(item["databaseId"]) == job_id]
+                if not selected:
+                    fail(f"Unexpected fake job id: {job_id}", 2)
+            for item in selected:
+                if "--log-failed" not in args or item["conclusion"] == "failure":
+                    print(f"{item['name']}\tBuild and test this checkout\t"
+                          f"2025-01-02T10:00:30Z deterministic smoke log {item['databaseId']}")
         else:
             emit(RUN)
     elif cmd == ("workflow", "list"):

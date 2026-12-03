@@ -29,6 +29,11 @@ type summary =
   ; draft : bool
   }
 
+type check =
+  { name : string
+  ; status : string
+  }
+
 type detail =
   { summary : summary
   ; body : string
@@ -36,7 +41,7 @@ type detail =
   ; head : string
   ; sha : string
   ; comments : string list
-  ; checks : string list
+  ; checks : check list
   ; files : string list
   ; reviews : string list
   ; inline_comments : string list
@@ -194,15 +199,16 @@ let detailed reports =
     ; reviews = messages "reviews"
     ; inline_comments
     ; checks =
-        List.map (list j "statusCheckRollup") ~f:(fun c ->
-          String.concat
-            ~sep:" "
-            [ string c "name"
-            ; string c "context"
-            ; string c "status"
-            ; string c "conclusion"
-            ; string c "state"
-            ])
+         List.map (list j "statusCheckRollup") ~f:(fun c ->
+           let first fields =
+             List.find_map fields ~f:(fun field ->
+               let value = string c field in
+               Option.some_if (not (String.is_empty value)) value)
+           in
+           { name = Option.value (first [ "name"; "context" ]) ~default:"Unnamed check"
+           ; status =
+               Option.value (first [ "conclusion"; "state"; "status" ]) ~default:"UNKNOWN"
+           })
     ; files = List.map (list j "files") ~f:(fun f -> string f "path")
     })
 ;;

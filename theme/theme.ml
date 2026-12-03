@@ -398,10 +398,42 @@ let orokin_dark =
     ; Selection_background, 0x65532e; Selection_foreground, 0xfffdf5 ]
 ;;
 
+(* Palette reference: Gothicana.nvim by Alyx Shang,
+   https://source.alyxshang.boo/alyxshang/gothicana.nvim (v0.1.0).
+   Semantic mapping and additional variants are Cobalt-native. *)
+let gothicana =
+  of_base16 ~id:"gothicana" ~title:"Gothicana" ~kind:Dark
+    ~palette:(Array.of_list_map
+      [0x18171d;0x2a2a2f;0x3d3c41;0x736788;0x7d7094;0xabadb4;0xdcccec;0xe0b0ff;0xff6962;0xdcccec;0x9d71a7;0x899586;0xe0b0ff;0x6c7793;0x654e68;0xffb346]
+      ~f:rgb)
+  |> fun t -> with_overrides t
+    [ Foreground, 0x7d7094; Syntax_comment, 0x44464e
+    ; Normal_accent, 0xe0b0ff; Block_cursor, 0xe0b0ff
+    ; Warning, 0xffb346; Special, 0xe0b0ff
+    ; Selection_background, 0x4f4f53; Selection_foreground, 0xdcccec
+    ; Search_background, 0xdcccec; Diff_hunk, 0x9d71a7 ]
+;;
+
+let gothicana_variants =
+  [ "gothicana-moonlight", "Gothicana Moonlight", Kind.Dark,
+    [0x18171d;0x25242d;0x454151;0x938aa4;0xb2a9c1;0xd5ccdf;0xe8dff0;0xf7f1ff;0xff827e;0xe5c9f3;0xd3a0e0;0xa8b9a3;0xe0b0ff;0xa4b3d1;0xbc92c3;0xffc078]
+  ; "gothicana-obsidian", "Gothicana Obsidian", Dark,
+    [0x08070b;0x16131c;0x34303d;0x867b98;0xa99db8;0xcac0d6;0xe4daef;0xfaf2ff;0xff7671;0xdcccec;0xba85cc;0x99ad95;0xe0b0ff;0x899abd;0xa481ae;0xffb346]
+  ; "gothicana-porcelain", "Gothicana Porcelain", Light,
+    [0xf5f0f7;0xece5ef;0xd5cadc;0x786b86;0x655875;0x42384f;0x31283d;0x221a2d;0xad3844;0x754b85;0x80508e;0x4b704e;0x76519b;0x4e6188;0x704b77;0x985817]
+  ]
+  |> List.map ~f:(fun (id, title, kind, values) ->
+    of_base16 ~id ~title ~kind ~palette:(Array.of_list_map values ~f:rgb)
+    |> fun t -> with_overrides t
+      [ Warning, List.nth_exn values 15
+      ; Special, List.nth_exn values 12 ])
+;;
+
 let all =
   [ midnight; crimson; ember; glacier
    ; vim_classic; solarized_light; linen_solar; sandstone_solar
-   ; orokin_light; orokin_dark ]
+   ; orokin_light; orokin_dark; gothicana ]
+  @ gothicana_variants
   @ List.map curated ~f:(fun (id, title, kind, values) ->
     of_base16 ~id ~title ~kind ~palette:(Array.of_list_map values ~f:rgb))
 ;;

@@ -25,6 +25,11 @@ type summary =
   ; draft : bool
   }
 
+type check =
+  { name : string
+  ; status : string
+  }
+
 type detail =
   { summary : summary
   ; body : string
@@ -32,7 +37,7 @@ type detail =
   ; head : string
   ; sha : string
   ; comments : string list
-  ; checks : string list
+  ; checks : check list
   ; files : string list
   ; reviews : string list
   ; inline_comments : string list

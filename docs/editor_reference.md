@@ -1399,6 +1399,9 @@ Select a PR with `j` / `k`, press `Enter` to read its description, checks,
 changed files, discussion and reviews, and press `Tab` to switch between
 details and the diff. Escape returns to the list. The diff supports Cobalt's
 read-only text navigation and selection.
+Wide layouts show the list and overview or diff side by side; smaller
+allocations show the active panel. PR states and check results use distinct
+theme colors.
 
 | Pull request keys | Action |
 | --- | --- |
@@ -1424,6 +1427,12 @@ permissions and merge requirements.
 
 Use `j` / `k` to select a run and `Enter` to inspect its jobs; press `Enter`
 on a job to see its steps. Escape returns to the preceding level.
+The dashboard separates runs, run overview, jobs and selected-job steps
+into framed panels. Job names include matrix variants such as
+`native (ubuntu-24.04)` and `native (ubuntu-26.04)`; each is independently
+selectable. The job tree shows the jobs belonging to the run, and status
+badges distinguish successful, failed, waiting and cancelled work.
+Panels adapt to the available width and height.
 
 | Actions keys | Action |
 | --- | --- |
@@ -2484,6 +2493,16 @@ blue-black surfaces, ivory text, and luminous gold. Both include readable search
 selection, and completion colors. Start with `cobalt --theme orokin-light PATH` or
 `cobalt --theme orokin-dark PATH`, or persist either ID with `Theme.set` in your
 configuration.
+
+The **Gothicana** family adapts the palette of
+[Gothicana.nvim by Alyx Shang](https://source.alyxshang.boo/alyxshang/gothicana.nvim).
+
+| Theme ID | Kind | Character |
+| --- | --- | --- |
+| `gothicana` | Dark | Original muted violet, charcoal, sage and slate |
+| `gothicana-moonlight` | Dark | Brighter lavender text and more readable syntax |
+| `gothicana-obsidian` | Dark | Near-black surfaces with cool purple accents |
+| `gothicana-porcelain` | Light | Pale lavender paper with deep violet ink |
 
 `Space v T` or **Choose theme** in the command palette opens a framed floating
 chooser in workspace, zen, or bare. It starts on the current theme; `*` marks the

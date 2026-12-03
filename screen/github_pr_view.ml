@@ -130,25 +130,36 @@ let refresh t =
       ]
 ;;
 
-let detail_text (d : Pr.detail) =
-  String.concat
-    ~sep:"\n"
-    ([ Printf.sprintf "#%d %s [%s]" d.summary.number d.summary.title d.summary.state
-     ; d.summary.author ^ "  " ^ d.head ^ " → " ^ d.base
-     ; ""
-     ; d.body
-     ; ""
-     ; "Checks:"
-     ]
-     @ d.checks
-     @ [ ""; "Files:" ]
-     @ d.files
-     @ [ ""; "Comments:" ]
-     @ d.comments
-     @ [ ""; "Reviews:" ]
-     @ d.reviews
-     @ [ ""; "Inline review comments:" ]
-     @ d.inline_comments)
+let state (p : Pr.summary) = if p.draft && String.equal p.state "OPEN" then "DRAFT" else p.state
+
+let state_style p = Github_ui.status (state p)
+let state_badge p = Github_ui.badge (state p)
+
+let detail_lines (d : Pr.detail) =
+  let section name lines =
+    [ Style.Status, ""; Style.Title, name ]
+    @ if List.is_empty lines then [ Style.Hint, "None" ] else lines
+  in
+  let plain lines = List.map lines ~f:(fun line -> Style.Status, line) in
+  [ Style.Title, Printf.sprintf "#%d %s" d.summary.number d.summary.title
+  ; state_style d.summary, "[" ^ state d.summary ^ "]"
+  ; Style.Hint, "@" ^ d.summary.author ^ "  " ^ d.head ^ " → " ^ d.base
+  ]
+  @ section "Description" (plain (if String.is_empty d.body then [] else [ d.body ]))
+  @ section
+      (sprintf "Checks (%d)" (List.length d.checks))
+      (List.map d.checks ~f:(fun c ->
+         Github_ui.status c.status, sprintf "[%s] %s" c.status c.name))
+  @ section (sprintf "Files (%d)" (List.length d.files)) (plain d.files)
+  @ section (sprintf "Comments (%d)" (List.length d.comments)) (plain d.comments)
+  @ section (sprintf "Reviews (%d)" (List.length d.reviews)) (plain d.reviews)
+  @ section
+      "Inline review comments"
+      (plain d.inline_comments)
+;;
+
+let detail_text d =
+  String.concat ~sep:"\n" (List.map (detail_lines d) ~f:snd)
 ;;
 
 let selected t = List.nth (visible t) t.selected
@@ -242,6 +253,25 @@ let dirty_worktree t context =
   match t.root with
   | None -> true
   | Some root -> not (List.is_empty (View_registry.Context.dirty_within context ~root))
+;;
+
+let wide ~rows ~width = rows >= 6 && width >= 88
+let list_width width = Int.min 42 (width / 3)
+
+let panel_content ~rows ~width =
+  let policy : Tile_shell.Policy.t =
+    { padding = 0; min_content_width = 4; min_content_height = 1; bare_labels = false }
+  in
+  (Tile_shell.layout policy { x = 0; y = 0; width; height = rows }).content
+;;
+
+let text_area t ~rows ~width =
+  match t.page with
+  | List -> None
+  | Detail | Diff ->
+    let x = if wide ~rows ~width then list_width width + 1 else 0 in
+    let content = panel_content ~rows ~width:(width - x) in
+    Some { content with x = content.x + x }
 ;;
 
 let finish t controller ~context (r : Job.Report.t) =
@@ -382,6 +412,11 @@ let finish t controller ~context (r : Job.Report.t) =
 ;;
 
 let perform t controller ~context ~rows ~width action =
+  let width, rows =
+    match text_area t ~rows ~width with
+    | None -> width, rows
+    | Some rect -> rect.width, rect.height
+  in
   let out ?notice ?ask ?(jobs = []) ?(return = false) ?effect t =
     t, O.create ?notice ?ask ~jobs ~return ?effect controller
   in
@@ -486,9 +521,9 @@ let perform t controller ~context ~rows ~width action =
          match t.repo with
          | None -> error "No repository"
          | Some repo ->
-           submit
-             (issue
-                t
+            submit
+              (issue
+                 { t with status = "Loading details…" }
                 (Details n)
                 ~lane:"github-pr:detail"
                 [ Pr.details repo n; Pr.inline_comments repo n ]))
@@ -706,74 +741,129 @@ let perform t controller ~context ~rows ~width action =
                  (Pr.mutation repo mutation))))
 ;;
 
-let fit t ~rows ~width = { t with text = Text.fit t.text ~rows ~width }
+let fit t ~rows ~width =
+  match text_area t ~rows ~width with
+  | None -> t
+  | Some rect -> { t with text = Text.fit t.text ~rows:rect.height ~width:rect.width }
+;;
+
 let hint = "R refresh F state / search Enter details Tab diff ? commands q leave"
 
-let render t ~hotkey_hints:_ ~focused:_ ~notice ~pending ~width ~rows =
+let list_body t ~width ~rows =
+  let header_rows = if rows > 1 then 1 else 0 in
+  let available = Int.max 0 (rows - header_rows) in
+  let top = Int.max 0 (t.selected - Int.max 0 (available - 1)) in
+  let heading =
+    if not (String.is_empty t.list_query)
+    then sprintf "%d matches for %s" (List.length (visible t)) t.list_query
+    else if Poly.equal t.page List
+    then t.status
+    else sprintf "%d pull requests" (List.length t.prs)
+  in
+  (if header_rows > 0 || List.is_empty (visible t)
+   then [ Tile_text.row Style.Hint heading ~width ]
+   else [])
+  @ List.filter_mapi (visible t) ~f:(fun i p ->
+    if i < top || i >= top + available
+    then None
+    else
+      Some
+        (Github_ui.row ~width
+           (Github_ui.spans
+              [ (if i = t.selected then Style.Title else Style.Hint),
+                (if i = t.selected then "> " else "  ") ^ sprintf "#%d " p.number
+              ]
+            @ state_badge p
+            @ Github_ui.spans
+                [ (if i = t.selected then Style.Title else Style.Status), " " ^ p.title
+                ; Style.Hint, " @" ^ p.author
+                ])))
+;;
+
+let summary_body t ~width =
+  match selected t with
+  | None -> [ Tile_text.row Style.Hint "No pull request selected" ~width ]
+  | Some p ->
+    [ Tile_text.row Style.Title (sprintf "#%d %s" p.number p.title) ~width
+    ; Github_ui.row ~width (state_badge p)
+    ; Tile_text.row Style.Hint ("@" ^ p.author) ~width
+    ; Tile_text.row Style.Status "" ~width
+    ; Tile_text.row Style.Hint "Enter or Tab to load details" ~width
+    ]
+;;
+
+let detail_styles d =
+  let _, styles =
+    List.fold (detail_lines d) ~init:(0, Int.Map.empty) ~f:(fun acc (style, text) ->
+      List.fold (String.split text ~on:'\n') ~init:acc ~f:(fun (offset, styles) line ->
+        offset + String.length line + 1, Map.set styles ~key:offset ~data:style))
+  in
+  styles
+;;
+
+let text_body t ~width ~rows =
+  let text = Text.fit t.text ~width ~rows in
+  let body = Tile_text.text_view text ~width ~rows in
+  let style_at =
+    match t.page, t.detail, t.patch with
+    | Detail, Some d, _ ->
+      let styles = detail_styles d in
+      fun offset -> Option.value (Map.find styles offset) ~default:Style.Status
+    | Diff, _, Some (_, layout) ->
+      fun offset ->
+        Option.value_map (Vcs_diff_text.kind_at_start layout offset)
+          ~default:Style.Status ~f:Vcs_diff_text.Kind.style
+    | _ -> fun _ -> Style.Status
+  in
+  let styles =
+    Text.map_visible_rows text ~width ~rows ~f:(fun row -> style_at row.line_start)
+  in
+  List.map2_exn styles body ~f:(fun style spans ->
+    List.map spans ~f:(fun (span : Span.t) ->
+      if Style.equal span.style Status then { span with style } else span))
+;;
+
+let render t ~hotkey_hints:_ ~focused ~notice ~pending ~width ~rows =
   let title =
     "GitHub PRs"
     ^ Option.value_map t.repo ~default:"" ~f:(fun r -> ": " ^ r.name)
-    ^ " ["
-    ^ Pr.Filter.name t.filter
-    ^ "]"
-    ^
-    match t.page with
-    | List -> ""
-    | Detail -> " · " ^ t.status
-    | Diff -> " · Diff (I inline comment)"
+    ^ " [" ^ Pr.Filter.name t.filter ^ "]"
+  in
+  let list_panel width =
+    let content = panel_content ~rows ~width in
+    Github_ui.panel ~title:"Pull requests" ~focused:(focused && Poly.equal t.page List)
+      ~width ~height:rows (list_body t ~width:content.width ~rows:content.height)
+  in
+  let overview_panel width =
+    let content = panel_content ~rows ~width in
+    let title, body =
+      match t.page with
+      | List -> "Overview", summary_body t ~width:content.width
+      | Detail -> "Overview", text_body t ~width:content.width ~rows:content.height
+      | Diff ->
+        sprintf "#%d · Diff (I inline comment)" (Option.value (selected_number t) ~default:0),
+        text_body t ~width:content.width ~rows:content.height
+    in
+    Github_ui.panel ~title ~focused:(focused && not (Poly.equal t.page List))
+      ~width ~height:rows body
   in
   let body =
+    if wide ~rows ~width
+    then (
+      let left_width = list_width width in
+      let right_width = width - left_width - 1 in
+      Github_ui.beside ~left_width ~right_width ~height:rows
+        (list_panel left_width) (overview_panel right_width))
+    else if Poly.equal t.page List then list_panel width else overview_panel width
+  in
+  let default =
     match t.page with
-    | List ->
-      let top = Int.max 0 (t.selected - Int.max 0 (rows - 2)) in
-      Tile_text.row
-        Style.Hint
-        (if String.is_empty t.list_query
-         then t.status
-         else
-           Printf.sprintf
-             "%d matches for %s · %s"
-             (List.length (visible t))
-             t.list_query
-             t.status)
-        ~width
-      :: List.filter_mapi (visible t) ~f:(fun i p ->
-        if i < top || i >= top + Int.max 0 (rows - 1)
-        then None
-        else
-          Some
-            (Tile_text.item
-               ~selected:(i = t.selected)
-               Style.Status
-               (Printf.sprintf
-                  "#%d %s [%s%s] @%s"
-                  p.number
-                  p.title
-                  p.state
-                  (if p.draft then ",draft" else "")
-                  p.author)
-               ~width))
-    | Detail -> Tile_text.text_view t.text ~width ~rows
-    | Diff ->
-      let text = Text.fit t.text ~width ~rows in
-      let body = Tile_text.text_view text ~width ~rows in
-      (match t.patch with
-       | None -> body
-       | Some (_, layout) ->
-         let styles =
-           Text.map_visible_rows text ~width ~rows ~f:(fun row ->
-             Option.value_map
-               (Vcs_diff_text.kind_at_start layout row.line_start)
-               ~default:Style.Status
-               ~f:Vcs_diff_text.Kind.style)
-         in
-         List.map2_exn styles body ~f:(fun style spans ->
-           List.map spans ~f:(fun (span : Span.t) ->
-             if Style.equal span.style Status then { span with style } else span)))
+    | List -> hint
+    | Detail | Diff -> t.status ^ " | " ^ hint
   in
   { Tile_shell.Content.title
   ; body
-  ; footer = Some (Tile_shell.Label.footer ~notice ~pending ~default:hint)
+  ; footer = Some (Tile_shell.Label.footer ~notice ~pending ~default)
   }
 ;;
 
@@ -829,7 +919,7 @@ let adapter =
   ; perform
   ; commands
   ; signal
-  ; text_area = (fun _ ~rows:_ ~width:_ -> None)
+  ; text_area
   ; label = (fun _ -> None)
   ; render = (fun t _ -> render t)
   }

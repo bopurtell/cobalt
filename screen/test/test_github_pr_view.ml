@@ -133,7 +133,7 @@ let loaded_registry () =
     finish
       registry
       (List.hd_exn discover.jobs)
-      [ {|[{"number":42,"title":"Fix it","state":"OPEN","author":{"login":"octo"},"isDraft":false},{"number":43,"title":"Another change","state":"OPEN","author":{"login":"alice"},"isDraft":false}]|}
+       [ {|[{"number":42,"title":"Fix it","state":"OPEN","author":{"login":"octo"},"isDraft":false},{"number":43,"title":"Another change","state":"OPEN","author":{"login":"alice"},"isDraft":false},{"number":44,"title":"In progress","state":"OPEN","isDraft":true},{"number":45,"title":"Finished","state":"MERGED"},{"number":46,"title":"Abandoned","state":"CLOSED"}]|}
       ; "feature\n"
       ]
   in
@@ -332,6 +332,55 @@ let%test_unit "Existing inline review comments appear in inspected details" =
     Registry.text_view registry View.id |> Option.value_exn |> Cobalt_tile.Text_view.text
   in
   assert (String.is_substring text ~substring:"file:10 LEFT @alice: Please explain")
+;;
+
+let%test_unit "PR panels show state and check colors, and fit the text viewport" =
+  let registry, controller, _, command, finish = loaded_registry () in
+  let module Screen = Cobalt_screen in
+  let render registry ~rows ~width =
+    let content =
+      Registry.render
+        registry View.id controller
+        ~hotkey_hints:true ~focused:true ~notice:None ~pending:None ~rows ~width
+      |> Option.value_exn
+    in
+    assert (List.length content.body = rows);
+    List.iter content.body ~f:(fun row -> assert (Screen.Span.total_width row = width));
+    content.body
+  in
+  let has body substring style =
+    List.exists body ~f:(List.exists ~f:(fun (s : Screen.Span.t) ->
+      Screen.Style.equal s.style style && String.is_substring s.text ~substring))
+  in
+  let list = render registry ~rows:20 ~width:100 in
+  assert (has list "Pull requests" Border_focused);
+  assert (has list "Overview" Title);
+  assert (has list "OPEN" Diff_added);
+  assert (has list "DRAFT" Warning);
+  assert (has list "MERGED" Diff_hunk);
+  assert (has list "CLOSED" Error);
+  let registry, selected = command registry "select" in
+  let registry, _ =
+    finish registry (List.hd_exn selected.jobs)
+      [ {|{"number":42,"title":"Fix it","state":"OPEN","headRefOid":"abcdef","statusCheckRollup":[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"lint","status":"COMPLETED","conclusion":"FAILURE"},{"context":"deploy","state":"PENDING"},{"name":"optional","status":"COMPLETED","conclusion":"SKIPPED"}]}|}
+      ; "[]"
+      ]
+  in
+  let overview = render registry ~rows:24 ~width:100 in
+  assert (has overview "Overview" Border_focused);
+  assert (has overview "Pull requests" Title);
+  assert (has overview "SUCCESS" Diff_added);
+  assert (has overview "FAILURE" Error);
+  assert (has overview "PENDING" Warning);
+  assert (has overview "SKIPPED" Stale);
+  let narrow = render registry ~rows:24 ~width:35 in
+  assert (has narrow "SUCCESS" Diff_added);
+  List.iter [ 100, 2; 2, 1; 0, 0 ] ~f:(fun (width, rows) ->
+    ignore (render registry ~rows ~width : Screen.Span.t list list));
+  let wide_area = Registry.text_area registry View.id ~rows:24 ~width:100 |> Option.value_exn in
+  let narrow_area = Registry.text_area registry View.id ~rows:24 ~width:35 |> Option.value_exn in
+  assert (wide_area.x > narrow_area.x && narrow_area.x = 1);
+  assert (narrow_area.width = 33 && narrow_area.height = 22)
 ;;
 
 let%test_unit "All merge methods use a pinned head argument" =

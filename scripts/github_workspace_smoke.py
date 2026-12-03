@@ -7,6 +7,7 @@ and transport is disabled. Captured ANSI screens and gh calls survive failures.
 """
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -14,9 +15,19 @@ import sys
 import tempfile
 from pathlib import Path
 
-from vcs_smoke import Abort, Smoke, SESSION, WIDTH, HEIGHT
+from vcs_smoke import Abort, Smoke, SESSION
 
 SCRIPTS = Path(__file__).resolve().parent
+# The workspace's companion panels consume some of the actual terminal width.
+# Leave enough room to exercise the full dashboard before testing its collapse.
+WIDTH, HEIGHT = 160, 50
+MATRIX_SUCCESS = "native (ubuntu-24.04)"
+MATRIX_FAILURE = "native (ubuntu-26.04)"
+# Moss Base16 slots 11 (Diff_added/Insert_accent) and 8 (Error/Diff_removed).
+MOSS_SUCCESS_RGB = (156, 189, 120)
+MOSS_FAILURE_RGB = (217, 135, 118)
+SGR = re.compile(r"\x1b\[([0-9;:]*)m")
+RGB_FOREGROUND = re.compile(r"(?:^|;)38;2;(\d+);(\d+);(\d+)(?:;|$)")
 
 
 def calls(state):
@@ -26,7 +37,27 @@ def calls(state):
 
 def invoked(state, command):
     return any(any(args[i:i + len(command)] == command for i in range(len(args)))
+                for args in calls(state))
+
+
+def job_log_invoked(state, job_id):
+    return any(args[:3] == ["run", "view", "501"] and "--log" in args and
+               "--job" in args and args[args.index("--job") + 1] == str(job_id)
                for args in calls(state))
+
+
+def status_colors(s):
+    """Check semantic status foreground colors on the actual matrix rows."""
+    rows = s.screen(ansi=True).splitlines()
+    for name, color in ((MATRIX_SUCCESS, MOSS_SUCCESS_RGB),
+                        (MATRIX_FAILURE, MOSS_FAILURE_RGB)):
+        matching = [row for row in rows if name in SGR.sub("", row)]
+        colors = {tuple(map(int, rgb.groups()))
+                  for row in matching
+                  for sgr in SGR.finditer(row)
+                  for rgb in RGB_FOREGROUND.finditer(sgr.group(1))}
+        s.check(f"{name} shows Moss status RGB {color}", color in colors,
+                f"matrix rows contained RGBs {sorted(colors)}")
 
 
 def launch(s, fixture, mode):
@@ -59,6 +90,7 @@ def launch(s, fixture, mode):
     s.t("set-option", "-t", SESSION, "status", "off")
     before, after, code = (s.work / n for n in ("stty.before", "stty.after", "exit-code"))
     s.type(f"stty -g > {before}; {shlex.quote(str(s.binary))} --workspace --buffers top "
+           f"--theme moss "
            f"--no-lsp a.txt; printf '%s' $? > {code}; stty -g > {after}\n")
     s.wait("cobalt starts", lambda sc: s.display("#{alternate_on}") == "1" and "NORMAL" in sc)
     s.shows("SMOKE EDITOR CONTENT")
@@ -90,13 +122,23 @@ def quit_editor(s):
 def normal(s, state):
     s.start("PR shortcut")
     s.keys("Space", "g", "p")
-    s.shows("Smoke pull request")
+    s.shows("Pull requests", "Overview", "Smoke pull request", "✓ OPEN")
     s.check_poll("reads PR list via fake gh", lambda: invoked(state, ["pr", "list"]))
     s.save("pr-list")
     s.keys("Enter")
-    s.shows("Deterministic pull request description", "Checks:", "build")
+    s.shows("Pull requests", "Overview", "Description",
+            "Deterministic pull request description", "Checks (2)",
+            "[SUCCESS] " + MATRIX_SUCCESS, "[FAILURE] " + MATRIX_FAILURE)
+    status_colors(s)
+    s.save("pr-detail")
+    s.resize(90, 32)
+    s.shows("Overview", "Checks (2)", MATRIX_SUCCESS, MATRIX_FAILURE,
+            absent=("Pull requests",))
+    s.save("pr-detail-small")
+    s.resize(WIDTH, HEIGHT)
+    s.shows("Pull requests", "Overview", MATRIX_SUCCESS, MATRIX_FAILURE)
     s.keys("Tab")
-    s.shows("new smoke line", "old smoke line")
+    s.shows("#42 · Diff", "new smoke line", "old smoke line")
     s.check_poll("loads PR diff", lambda: invoked(state, ["pr", "diff", "42"]))
     s.save("pr-diff")
     s.keys("Escape")
@@ -110,14 +152,35 @@ def normal(s, state):
     leave(s)
     s.start("Actions shortcut")
     s.keys("Space", "g", "r")
-    s.shows("Smoke workflow run")
+    s.shows("Runs · 2", "Run overview", "Smoke workflow run", "× failure")
     s.check_poll("reads workflow runs via fake gh", lambda: invoked(state, ["run", "list"]))
     s.save("actions-list")
     s.keys("Enter")
-    s.shows("build [completed success]")
+    s.shows("Runs · 2", "Run overview", "Job overview · 2", "Steps · selected job",
+            "› ├─ ✓ success " + MATRIX_SUCCESS,
+            "└─ × failure " + MATRIX_FAILURE,
+            "✓ success  12/12 steps", "✓ success Build and test this checkout")
+    status_colors(s)
+    s.save("actions-jobs")
+    s.resize(90, 25)
+    s.shows("Job overview · 2", "Steps · selected job", MATRIX_SUCCESS, MATRIX_FAILURE,
+            absent=("Runs · 2",))
+    s.save("actions-jobs-small")
+    s.resize(WIDTH, HEIGHT)
+    s.shows("Runs · 2", "Job overview · 2", "Steps · selected job",
+            "✓ success Build and test this checkout")
     s.keys("l")
-    s.shows("deterministic smoke log")
-    s.save("actions-log")
+    s.shows("smoke log 601", absent=("smoke log 602",))
+    s.check_poll("loads first matrix job log", lambda: job_log_invoked(state, 601))
+    s.save("actions-log-24")
+    s.keys("Escape", "j")
+    s.shows("› └─ × failure " + MATRIX_FAILURE, "× failure  12/12 steps",
+            "× failure Build and test this checkout", "✓ success Set up job")
+    s.save("actions-jobs-26")
+    s.keys("l")
+    s.shows("smoke log 602", absent=("smoke log 601",))
+    s.check_poll("loads second matrix job log", lambda: job_log_invoked(state, 602))
+    s.save("actions-log-26")
     leave(s)
     s.start("command palette")
     command(s, "GitHub: Pull requests")
@@ -148,10 +211,10 @@ def normal(s, state):
     s.shows("inputs (JSON) (3/3)")
     s.type('{"target":"smoke","dry_run":true,"count":2}')
     s.keys("Enter")
-    s.shows("Dispatch CI at main?")
+    s.shows("Dispatch Cobalt native CI at main?")
     s.keys("y")
     s.check_poll("confirmed dispatch invokes gh", lambda: invoked(state, ["workflow", "run"]))
-    s.shows("Dispatched CI at main")
+    s.shows("Dispatched Cobalt native CI at main")
     payload = state / "dispatch-input.json"
     s.check("dispatch input passed through stdin", payload.exists() and
             json.loads(payload.read_text()) == {"target": "smoke", "dry_run": "true", "count": "2"})
@@ -209,7 +272,8 @@ def main():
                             "--body=Smoke review comment" in recorded[0] and
                             recorded[1][:3] == ["run", "rerun", "501"] and
                             recorded[2][:2] == ["workflow", "run"] and
-                            "--ref=main" in recorded[2] and recorded[2][-1] == "CI", repr(recorded))
+                             "--ref=main" in recorded[2] and
+                             recorded[2][-1] == "Cobalt native CI", repr(recorded))
                 else:
                     s.check("error smoke does not mutate", not recorded)
             except Abort:
