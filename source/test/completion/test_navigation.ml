@@ -274,6 +274,41 @@ let%expect_test "errors in the last fallback retain failure rather than becoming
         Source.stop source))) in
   [%expect {| |}]; return ()
 
+let%expect_test "clangd declaration and implementation preference with fallback" =
+  let%bind () = Deferred.List.iter [Declaration; Definition] ~how:`Sequential ~f:(fun kind ->
+    Deferred.List.iter ["normal"; "null"; "method"; "all-null"] ~how:`Sequential ~f:(fun mode ->
+      H.with_root (fun root ->
+        let log = Filename.concat root "wire.log" in
+        let primary, secondary, tertiary, wire_mode =
+          if equal_kind kind Declaration
+          then "declaration", "implementation", "definition", mode
+          else "implementation", "definition", "declaration", "reverse-" ^ mode in
+        let args = ["-navigation"; "clangd"; "-navigation-result"; wire_mode; "-log"; log] in
+        let config = { Lsp_client.Config.clangd with prog = (H.config ~args ()).prog; args } in
+        let source = Lsp_client.start_workspace ~config_for_path:(fun path ->
+          Option.some_if (config.applies_to path) config) ~cell_width:H.cell_width () in
+        let resource = Filename.concat root "main.cpp" in
+        Source.send source (Document_opened {resource; generation = 7});
+        Source.send source (Document_changed {resource; revision = 1; text = "abcdefghijk"});
+        let%bind () = H.until ~quiet:true source ~root ~f:(H.is_diagnostics ~revision:1) in
+        Source.send source (Query (request resource 1 1 kind));
+        let%bind reply = receive source in
+        assert (equal_kind reply.kind kind);
+        assert (match reply.result with
+          | Locations targets -> List.length targets = (if String.equal mode "all-null" then 0 else 1)
+          | _ -> false);
+        let%map lines = Reader.file_lines log in
+        let methods = List.map lines ~f:(fun line -> List.last_exn (String.split line ~on:' ')) in
+        let methods = List.filter_map methods ~f:(fun m ->
+          let prefix = "textDocument/" in
+          Option.filter (String.chop_prefix m ~prefix) ~f:(fun s ->
+            List.mem [primary; secondary; tertiary] s ~equal:String.equal)) in
+        assert ([%equal: string list] methods
+          (match mode with "normal" -> [primary] | "all-null" -> [primary; secondary; tertiary]
+            | _ -> [primary; secondary]));
+        Source.stop source))) in
+  [%expect {| |}]; return ()
+
 let%expect_test "stale resource, revision, generation and invalid cursor never reach the wire" =
   let%bind () = H.with_root (fun root ->
     let log = Filename.concat root "wire.log" in

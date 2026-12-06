@@ -100,6 +100,24 @@ module Config = struct
     }
   ;;
 
+  let clangd =
+    { source = "clangd"
+    ; prog = "clangd"
+    ; args = [ "--background-index" ]
+    ; applies_to = (fun path ->
+        match snd (Filename.split_extension path) with
+        | Some ("c" | "C" | "cc" | "cpp" | "cxx" | "c++" | "h" | "H"
+               | "hh" | "hpp" | "hxx" | "h++" | "ipp" | "tcc") -> true
+        | _ -> false)
+    ; language_id = (fun path ->
+        match snd (Filename.split_extension path) with
+        | Some "c" -> "c"
+        | _ -> "cpp")
+    ; root_markers = [ "compile_commands.json"; "compile_flags.txt"; ".clangd"; ".git" ]
+    ; shutdown_grace = Time_ns.Span.of_int_ms 1000
+    }
+  ;;
+
   let blues =
     { source = Blues_backend.source
     ; prog = Blues_backend.prog
@@ -114,6 +132,8 @@ module Config = struct
   let resolve_builtin t =
     if phys_equal t rust_analyzer then
       { t with prog = Option.value (Sys.getenv "RUST_ANALYZER") ~default:t.prog }
+    else if phys_equal t clangd then
+      { t with prog = Option.value (Sys.getenv "CLANGD") ~default:t.prog }
     else if phys_equal t blues then
       { t with prog = Blues_backend.resolve_program () }
     else if phys_equal t slang_server then
@@ -132,13 +152,25 @@ module Config = struct
   ;;
 
   let for_path path =
-    List.find [ ocamllsp; slang_server; rust_analyzer; blues ] ~f:(fun t -> t.applies_to path)
+    List.find [ ocamllsp; slang_server; rust_analyzer; clangd; blues ] ~f:(fun t -> t.applies_to path)
     |> Option.map ~f:resolve_builtin
   ;;
 
   let uses_cargo t =
     phys_equal t.applies_to rust_analyzer.applies_to
     && [%equal: string list] t.root_markers rust_analyzer.root_markers
+  ;;
+
+  let uses_clangd t = phys_equal t.applies_to clangd.applies_to
+
+  let at_root t root =
+    if uses_clangd t
+       && Poly.equal (Sys_unix.is_file (Filename.concat root "compile_commands.json")) `Yes
+       && not (List.exists t.args ~f:(fun arg ->
+         String.equal arg "--compile-commands-dir"
+         || String.is_prefix arg ~prefix:"--compile-commands-dir="))
+    then { t with args = t.args @ [ "--compile-commands-dir=" ^ root ] }
+    else t
   ;;
 
   let root t path =
@@ -673,9 +705,14 @@ let query t (q : Query.request) =
           else if (match q.kind with Instances | Instantiation | Activate_instance _ -> true | _ -> false)
           then instance_query t session document q position ~emit
          else
-           let methods = match q.kind with
-             | Hover -> [Query.Hover] | Declaration -> [Declaration; Definition]
-              | Definition -> [Definition; Declaration] | References -> [References]
+            let methods : Query.kind list = match q.kind with
+              | Declaration when Config.uses_clangd t.config ->
+                [Declaration; Implementation; Definition]
+              | Definition when Config.uses_clangd t.config ->
+                [Implementation; Definition; Declaration]
+              | Hover -> [Query.Hover] | Declaration -> [Declaration; Definition]
+               | Definition -> [Definition; Declaration] | References -> [References]
+                | Implementation -> [Implementation; Definition; Declaration]
                | Signature_help _ | Companion_files -> [q.kind]
                | Instances | Instantiation | Activate_instance _ -> [] in
             let supported = function
@@ -723,8 +760,9 @@ let query t (q : Query.request) =
                        | Ok (Locations []) when not (List.is_empty rest) -> attempt rest true
                        | Ok result -> emit result | Error message -> fail message))
                  | _ -> ());
-               let method_ = match kind with Hover -> "textDocument/hover"
-                  | Declaration -> "textDocument/declaration" | Definition -> "textDocument/definition"
+                let method_ = match kind with Hover -> "textDocument/hover"
+                   | Declaration -> "textDocument/declaration" | Definition -> "textDocument/definition"
+                    | Implementation -> "textDocument/implementation"
                    | References -> "textDocument/references"
                    | Signature_help _ -> "textDocument/signatureHelp"
                    | Companion_files -> "ocamllsp/switchImplIntf" | _ -> assert false in
@@ -1044,7 +1082,8 @@ let initialize t session =
                    ~hover:(Types.HoverClientCapabilities.create ~dynamicRegistration:false
                      ~contentFormat:[Markdown; PlainText] ())
                    ~declaration:(Types.DeclarationClientCapabilities.create ~dynamicRegistration:false ~linkSupport:true ())
-                   ~definition:(Types.DefinitionClientCapabilities.create ~dynamicRegistration:false ~linkSupport:true ())
+                    ~definition:(Types.DefinitionClientCapabilities.create ~dynamicRegistration:false ~linkSupport:true ())
+                    ~implementation:(Types.ImplementationClientCapabilities.create ~dynamicRegistration:false ~linkSupport:true ())
                   ~completion:(Types.CompletionClientCapabilities.create
                     ~completionList:(Types.CompletionClientCapabilities.create_completionList
                       ~itemDefaults:["editRange"; "insertTextFormat"; "insertTextMode"; "data"] ())
@@ -1091,8 +1130,9 @@ let initialize t session =
               | _ -> []) | _ -> []);
           session.symbols <- (match Completion_wire.field caps "documentSymbolProvider" with
             | Some (`Bool true) | Some (`Assoc _) -> true | _ -> false);
-          session.query_caps <- List.filter [Query.Hover; Declaration; Definition; References] ~f:(fun kind ->
-           let key = match kind with Hover -> "hoverProvider" | Declaration -> "declarationProvider"
+           session.query_caps <- List.filter [Query.Hover; Declaration; Definition; Implementation; References] ~f:(fun kind ->
+            let key = match kind with Hover -> "hoverProvider" | Declaration -> "declarationProvider"
+               | Implementation -> "implementationProvider"
               | Definition -> "definitionProvider" | References -> "referencesProvider" | _ -> assert false in
            match Completion_wire.field caps key with Some (`Bool true) | Some (`Assoc _) -> true | _ -> false);
         (match Lsp.Client_request.response_of_json initialize json with
@@ -1417,7 +1457,7 @@ let driver ?(set_status = ignore) ~config ~cell_width ~root ~emit () =
 ;;
 
 let start ?(config = Config.ocamllsp) ~cell_width ~root () =
-  let config = Config.resolve_builtin config in
+  let config = Config.at_root (Config.resolve_builtin config) (canonical root) in
   Source.create (fun ~emit -> driver ~config ~cell_width ~root ~emit ())
 ;;
 
@@ -1470,6 +1510,7 @@ let start_workspace ?(config_for_path = Config.for_path) ~cell_width () =
     in
     let attach (config : Config.t) resource generation root =
       let root = canonical root in
+      let config = Config.at_root config root in
       let file = canonical resource in
       if Hashtbl.exists resources ~f:(fun (other_file, _) -> String.equal file other_file)
       then emit (Owned { resource; generation; event = Unavailable

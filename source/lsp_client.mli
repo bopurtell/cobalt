@@ -90,6 +90,11 @@ module Config : sig
       [RUST_ANALYZER] if set (including an invalid override), otherwise uses PATH. *)
   val rust_analyzer : t
 
+  (** Built-in clangd for C and C++ sources and headers, with background indexing.
+      Honors [CLANGD] if set, otherwise uses PATH. When the workspace root has
+      [compile_commands.json], explicitly passes its directory to clangd. *)
+  val clangd : t
+
   (** Opt-in Blues server for [.bsv] files beneath a Blues project marker.
       At selection/start the built-in honors [BLUES_LSP], otherwise uses PATH. *)
   val blues : t

@@ -23,7 +23,7 @@ type instance_list =
   ; active : string option; instances : instance list }
 [@@deriving sexp_of, equal]
 type instance_activated = { module_name : string; hier_path : string } [@@deriving sexp_of, equal]
-type kind = Hover | Declaration | Definition | References | Instances
+type kind = Hover | Declaration | Definition | Implementation | References | Instances
   | Activate_instance of instance_activated | Instantiation
   | Signature_help of { automatic : bool; character : string option; retrigger : bool }
   | Companion_files [@@deriving sexp_of, equal]

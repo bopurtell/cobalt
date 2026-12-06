@@ -275,8 +275,10 @@ let handle (packet : Jsonrpc.Packet.t) =
            if not (String.equal key "capabilities") then key, value else
            let fields = match value with `Assoc fields -> fields | _ -> [] in
            let providers = match !navigation with
-             | "ocaml" -> ["hoverProvider", `Bool true; "declarationProvider", `Assoc [];
-                 "definitionProvider", `Bool true]
+              | "ocaml" -> ["hoverProvider", `Bool true; "declarationProvider", `Assoc [];
+                  "definitionProvider", `Bool true]
+              | "clangd" -> ["hoverProvider", `Bool true; "declarationProvider", `Bool true;
+                  "definitionProvider", `Bool true; "implementationProvider", `Bool true]
               | "slang" -> ["hoverProvider", `Assoc []; "definitionProvider", `Assoc []]
               | profile when String.is_prefix profile ~prefix:"instances" -> ["hoverProvider", `Bool true; "referencesProvider", `Bool true;
                   "documentSymbolProvider", `Bool true;
@@ -366,7 +368,7 @@ let handle (packet : Jsonrpc.Packet.t) =
       if String.equal !navigation "instances-held" && Poly.equal command (`String "slang.setActiveInstance")
       then Queue.enqueue completion_replies (id, result)
       else send (Response (Jsonrpc.Response.ok id result))
-    | Request { id; method_ = ("textDocument/references" | "textDocument/hover" | "textDocument/declaration" | "textDocument/definition" as method_);
+     | Request { id; method_ = ("textDocument/references" | "textDocument/hover" | "textDocument/declaration" | "textDocument/definition" | "textDocument/implementation" as method_);
        params = Some params } ->
      let field json name = match json with
        | `Assoc fields -> List.Assoc.find_exn fields name ~equal:String.equal
@@ -379,8 +381,11 @@ let handle (packet : Jsonrpc.Packet.t) =
      assert (offset text p = String.length text);
      let is_decl = String.equal method_ "textDocument/declaration" in
      let is_def = String.equal method_ "textDocument/definition" in
-     let first = (is_decl && not (String.is_prefix !navigation_result ~prefix:"reverse-"))
-       || (is_def && String.is_prefix !navigation_result ~prefix:"reverse-") in
+      let first =
+        if String.equal !navigation "clangd" && String.is_prefix !navigation_result ~prefix:"reverse-"
+        then String.equal method_ "textDocument/implementation"
+        else (is_decl && not (String.is_prefix !navigation_result ~prefix:"reverse-"))
+          || (is_def && String.is_prefix !navigation_result ~prefix:"reverse-") in
      let mode = String.chop_prefix_if_exists !navigation_result ~prefix:"reverse-" in
      if (first && List.mem ["locate"; "method"; "error"] mode ~equal:String.equal)
         || ((not first) && List.mem ["fallback-error"; "fallback-method"; "fallback-locate"] mode ~equal:String.equal) then

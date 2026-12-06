@@ -871,6 +871,38 @@ Cobalt consumes LSP diagnostics, completion, hover, declaration/definition navig
 and references, plus Slang active-instance selection and instantiation navigation.
 A full Slang hierarchy tree and waveform features are not wired into the editor.
 
+#### C and C++ with clangd
+
+Install `clangd` and make it available on PATH. Cobalt uses it to provide
+diagnostics, completion (including library symbols), hover, and symbol
+navigation for C and C++ files. You can continue compiling with GCC or G++;
+clangd performs editor analysis independently of your build compiler.
+Set `CLANGD` before launching Cobalt to select a different executable.
+
+For accurate include paths, preprocessor definitions and language standards,
+generate a `compile_commands.json` compilation database from your build system.
+For example, with CMake:
+
+```sh
+cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+```
+
+For a Makefile project, use a compilation database generator or a Make target
+that records the actual compiler arguments. Place the database in the project
+root, or configure clangd to find it in your build directory. Regenerate it
+when the build flags change. For MPI compiler wrappers, the database can record
+the underlying compiler and the wrapper's expanded include flags.
+Cobalt selects the nearest ancestor containing `compile_commands.json`,
+`compile_flags.txt`, `.clangd`, or `.git` as the server root, enables background
+indexing, and explicitly selects the root compilation database when present.
+
+Press `Space l i` to inspect clangd's status. `K` displays symbol information;
+`gd` prefers the declaration (usually in a header), and `gD` prefers the
+definition (usually in a source file). Each can fall back to the other if the
+preferred result is unavailable. Navigating into a library's implementation
+requires its source to be available and indexed by clangd; installed headers
+alone are sufficient for many completion and hover requests.
+
 ### Hover and symbol navigation
 
 Place the text cursor on a symbol in a file's Normal mode:

@@ -13,7 +13,7 @@ let cell_width = Cobalt_screen.Cell_map.width
 let%expect_test "server selection and document language ids" =
   List.iter
     [ "a.ml"; "a.mli"; "a.mll"; "a.mly"; "a.sv"; "a.svh"; "a.v"; "a.vh"
-    ; "a.rs"; "a.txt"; "a.sv.bak"; "a.rs.bak"
+    ; "a.rs"; "a.c"; "a.cpp"; "a.cc"; "a.cxx"; "a.C"; "a.h"; "a.hpp"; "a.txt"; "a.sv.bak"; "a.rs.bak"
     ]
     ~f:(fun path ->
       match Lsp_client.Config.for_path path with
@@ -31,6 +31,13 @@ let%expect_test "server selection and document language ids" =
     a.v: slang-server (verilog)
     a.vh: slang-server (verilog)
     a.rs: rust-analyzer (rust)
+    a.c: clangd (c)
+    a.cpp: clangd (cpp)
+    a.cc: clangd (cpp)
+    a.cxx: clangd (cpp)
+    a.C: clangd (cpp)
+    a.h: clangd (cpp)
+    a.hpp: clangd (cpp)
     a.txt: none
     a.sv.bak: none
     a.rs.bak: none
@@ -392,6 +399,32 @@ let collect source predicate =
   match%map Clock_ns.with_timeout (Time_ns.Span.of_int_sec 10) (loop []) with
   | `Result events -> events
   | `Timeout -> failwith "fake LSP diagnostics timed out"
+;;
+
+let%expect_test "clangd workspace passes the root compilation database explicitly when present" =
+  with_root (fun root ->
+    let project = Filename.concat root "project" in
+    let loose = Filename.concat root "loose" in
+    Core_unix.mkdir_p (Filename.concat project "src");
+    Core_unix.mkdir_p loose;
+    Out_channel.write_all (Filename.concat project "compile_commands.json") ~data:"[]";
+    let config = { Lsp_client.Config.clangd with prog = "/nonexistent/clangd" } in
+    let source = Lsp_client.start_workspace ~cell_width ~config_for_path:(fun _ -> Some config) () in
+    List.iter [Filename.concat project "src/main.cpp"; Filename.concat loose "main.cpp"]
+      ~f:(fun resource -> Source.send source (Document_opened {resource; generation = 1}));
+    let%map events = collect source (List.exists ~f:(function
+      | Source_event.Servers [_; _] -> true | _ -> false)) in
+    let servers = List.find_map_exn (List.rev events) ~f:(function
+      | Source_event.Servers [_; _] as event -> Some event | _ -> None) in
+    (match servers with
+     | Servers servers ->
+       let args root = (List.find_exn servers ~f:(fun s -> String.equal s.root root)).args in
+       assert ([%equal: string list] (args project)
+         ["--background-index"; "--compile-commands-dir=" ^ project]);
+       assert ([%equal: string list] (args loose) ["--background-index"])
+     | _ -> assert false);
+    Source.stop source;
+    [%expect {| |}])
 ;;
 
 let owned_diagnostic resource generation revision = function
