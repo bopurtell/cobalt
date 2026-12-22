@@ -27,6 +27,8 @@ type t =
   ; completion_colors : (string * string) list
   ; line_numbers : bool
   ; relative_line_numbers : bool
+  ; soft_wrap : bool
+  ; document_decorations : bool
   ; startup_workspace : bool
   ; startup_silver_overview : bool
   ; startup_layout : Startup_layout.t option

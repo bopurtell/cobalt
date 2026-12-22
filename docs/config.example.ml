@@ -11,6 +11,8 @@ let () =
   Signature_help.set_enabled true;
   View.set_line_numbers false;
   View.set_relative_line_numbers false; (* Set both number switches true for hybrid. *)
+  View.set_soft_wrap false;
+  View.set_document_decorations false;
   View.set_startup_workspace false; (* Set true to start outside Zen. *)
   View.set_startup_silver_overview true; (* Set false to hide it on ordinary launches. *)
   (* View.set_startup_layout `Silver; -- unset by default; see the project rule below. *)

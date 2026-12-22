@@ -49,7 +49,8 @@ let configuration_for_language = function
   | Gas -> "tree-sitter-gas.60f44364/cobalt-gas-grammar-v2/cobalt-gas-structural-v1"
   | Rust -> "tree-sitter-rust.18b0515f/cobalt-rust-structural-v1"
   | Classic -> "cobalt-classic-lexical-v1"
-  | Cpp -> "tree-sitter-cpp.0.23.4/cobalt-cpp-structural-v1"
+   | Cpp -> "tree-sitter-cpp.0.23.4/cobalt-cpp-structural-v1"
+   | Matlab -> "tree-sitter-matlab.1bdb8cf5/cobalt-matlab-structural-v1"
   | Bsv -> "tree-sitter-bsv.ed1a91eb/cobalt-bsv-grammar-v1/cobalt-bsv-structural-v1"
   | Plain | Ocaml | Ocaml_interface -> configuration
 ;;
@@ -59,7 +60,8 @@ let query_source = function
   | Gas -> Some Gas_queries.source
   | Rust -> Some Rust_queries.source
   | Classic -> Some Classic_queries.source
-  | Cpp -> Some Cpp_queries.source
+   | Cpp -> Some Cpp_queries.source
+   | Matlab -> Some Matlab_queries.source
   | Bsv -> Some Bsv_queries.source
   | language -> Ocaml_queries.source language
 ;;
@@ -68,7 +70,7 @@ let initialize language query_source =
   match language, query_source with
   | Language.Plain, _ -> Unavailable Unsupported_language
   | _, None -> Unavailable (Initialization "missing compiled highlight query")
-  | (Ocaml | Ocaml_interface | Systemverilog | Gas | Rust | Bsv | Classic | Cpp), Some source ->
+   | (Ocaml | Ocaml_interface | Systemverilog | Gas | Rust | Bsv | Classic | Cpp | Matlab), Some source ->
     (try
        let grammar =
          match language with
@@ -78,7 +80,8 @@ let initialize language query_source =
           | Gas -> Cobalt_tree_sitter_gas.language ()
            | Rust -> Cobalt_tree_sitter_rust.language ()
            | Classic -> Cobalt_tree_sitter_classic.language ()
-           | Cpp -> Cobalt_tree_sitter_cpp.language ()
+            | Cpp -> Cobalt_tree_sitter_cpp.language ()
+            | Matlab -> Cobalt_tree_sitter_matlab.language ()
           | Bsv -> Cobalt_tree_sitter_bsv.language ()
          | Plain -> assert false
        in

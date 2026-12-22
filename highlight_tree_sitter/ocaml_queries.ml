@@ -45,6 +45,6 @@ let common =
 ;;
 
 let source = function
-  | Cobalt_highlight.Language.Plain | Systemverilog | Gas | Rust | Bsv | Classic | Cpp -> None
+  | Cobalt_highlight.Language.Plain | Systemverilog | Gas | Rust | Bsv | Classic | Cpp | Matlab -> None
   | Ocaml | Ocaml_interface -> Some common
 ;;

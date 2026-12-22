@@ -29,6 +29,8 @@ type t =
   ; completion_colors : (string * string) list
   ; line_numbers : bool
   ; relative_line_numbers : bool
+  ; soft_wrap : bool
+  ; document_decorations : bool
   ; startup_workspace : bool
   ; startup_silver_overview : bool
   ; startup_layout : Startup_layout.t option
@@ -49,6 +51,8 @@ let default =
   ; completion_colors = []
   ; line_numbers = false
   ; relative_line_numbers = false
+  ; soft_wrap = false
+  ; document_decorations = false
   ; startup_workspace = false
   ; startup_silver_overview = true
   ; startup_layout = None

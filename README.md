@@ -37,7 +37,7 @@ and status and diagnostics around the edges.*
 - **GitHub in the workspace.** Inspect pull requests and GitHub Actions runs
   through native views using the optional GitHub CLI (`gh`).
 - **Language-aware editing.** Built-in highlighting for C++, Rust, Bluespec Classic and Bluespec SystemVerilog,
-  OCaml, Verilog, SystemVerilog, and GAS assembly. Attached language servers supply completion,
+  MATLAB, OCaml, Verilog, SystemVerilog, and GAS assembly. Attached language servers supply completion,
   hover, definitions and references; OCaml also supports signature help and
   interface/source switching. Inspect servers with `Space l i`.
 - **Reusable snippets.** Searchable templates, linked fields, choices and filename
@@ -45,8 +45,9 @@ and status and diagnostics around the edges.*
 - **Make it yours.** Executable `config.ml`, live theme previews, semantic completion
   colors, adjustable layouts, and optional key hints. Runtime changes remain
   session-local unless you put them in your configuration.
-- **Optional Markdown styling.** `--markdown` adds headings, emphasis, code
-  surfaces and link/list styling without hiding source or changing save bytes.
+- **Optional Markdown styling.** `--markdown` or `View.set_document_decorations true`
+  in `config.ml` adds headings, emphasis, code surfaces and link/list styling
+  without hiding source or changing save bytes.
   Choose **Toggle document decorations** in the palette; tables stay source-shaped.
 
 ## Focus when you want it, tiles when you need them

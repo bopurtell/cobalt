@@ -356,9 +356,10 @@ cursor move or resize does not reparse unchanged text.
 - `bin/cli/` shares CLI behavior between the executables. `bin/composition/`
   selects the real provider when available or a stub when absent.
   `bin/cobalt_no_provider.exe` links only the common CLI/UI.
-- Launch with `--markdown`, or use the palette's **Toggle document decorations**.
-  This remains default-off and session-local; no configuration schema or direct
-  key binding was added. `.md`/`.markdown` detection is ASCII-case-insensitive.
+- Launch with `--markdown`, set `View.set_document_decorations true` in
+  configuration, or use the palette's **Toggle document decorations**.
+  This remains default-off, with a session-local palette toggle and no direct
+  key binding. `.md`/`.markdown` detection is ASCII-case-insensitive.
 
 The provider and host enforce 256 KiB / 4096 logical-line admission before native
 parser allocation. Native work additionally limits style operations, syntax

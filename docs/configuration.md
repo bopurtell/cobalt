@@ -75,6 +75,8 @@ let () =
 | `Signature_help.set_enabled` | `true` | Automatically show server-provided call signatures while typing |
 | `View.set_line_numbers` | `false` | Show absolute line numbers; applies across presentation profiles |
 | `View.set_relative_line_numbers` | `false` | Show relative line numbers; enable both number settings for hybrid mode |
+| `View.set_soft_wrap` | `false` | Wrap long document lines visually to the text viewport; applies across presentation profiles |
+| `View.set_document_decorations` | `false` | Enable optional Markdown document styling in builds with a decoration provider; `--markdown` explicitly enables it |
 | `View.set_startup_workspace` | `false` | Start standalone Cobalt in Workspace instead of Zen |
 | `View.set_startup_silver_overview` | `true` | Include Silver Overview in the initial standalone workspace |
 | ``View.set_startup_layout (`Default \| `Silver)`` | unset | Arrange the initial standalone workspace with a **Layout:** preset (see [Per-project rules](#per-project-rules)) |
@@ -260,8 +262,12 @@ preferences.
 
 ### Applying session settings
 
-After startup, toggling line numbers, completion, ghost text, or the theme affects
-only the running session. To make a setting permanent, edit `config.ml`.
+After startup, toggling line numbers, completion, ghost text, document decorations,
+or the theme affects only the running session. To make a setting permanent, edit `config.ml`.
+Soft wrapping is controlled by `View.set_soft_wrap` in that file and takes effect
+at startup or on configuration reload.
+Reloading restores the configured document decorations setting; when launched
+with `--markdown`, reload instead restores the explicit enabled preference.
 
 Select **Reload configuration** in the command palette (`Space c c`) to:
 

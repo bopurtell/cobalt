@@ -424,6 +424,13 @@ let move t motion ~count =
     raise_s [%message "Controller.move: unexpected effects" (effects : Effect.t list)]
 ;;
 
+let move_to_offset t offset =
+  Result.map (Editor.move_to_offset t.editor offset) ~f:(fun editor ->
+    { t with editor
+    ; feedback = notify_editor (Feedback.apply t.feedback Command_completed) editor
+    ; highlighting = Highlighting.update t.highlighting editor ~reset:false })
+;;
+
 module For_testing = struct
   let has_live_highlight_provider t = Highlighting.For_testing.has_live_provider t.highlighting
   let highlight_incremental_count t =

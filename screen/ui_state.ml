@@ -195,6 +195,7 @@ type t =
   { controller : Controller.t
   ; document_decorations_enabled : bool
   ; document_decorations_available : bool
+  ; document_decorations_override : bool
   ; harness_requests : Cobalt_harness.Protocol.work list
   ; bsc_request : Bsc.request option
   ; bsc_serial : int
@@ -222,6 +223,7 @@ type t =
   ; jump_history : Jump_history.t
   ; configuration_path : (string, string) Result.t
   ; file_picker_settings : Cobalt_config_runtime.Settings.File_picker.t
+  ; soft_wrap : bool
   ; snippet : snippet_session option
   ; completion : completion_session option
   ; completion_acceptance : completion_acceptance option
@@ -448,6 +450,7 @@ let create
   ; jump_history = Jump_history.empty
   ; configuration_path = Error "Configuration path is unavailable"
   ; file_picker_settings = Cobalt_config_runtime.Settings.File_picker.default
+  ; soft_wrap = Cobalt_config_runtime.Settings.default.soft_wrap
   ; snippet = None
   ; completion = None
   ; completion_acceptance = None
@@ -588,6 +591,7 @@ let create
   ; rows = None
   ; document_decorations_enabled = false
   ; document_decorations_available = false
+  ; document_decorations_override = false
   ; animation = Animation.create ~enabled:smear_enabled
   ; animation_time = None
   ; fitted_dimensions = None
@@ -607,6 +611,7 @@ let create
 let controller t = t.controller
 let with_configuration_path t configuration_path = { t with configuration_path }
 let file_picker_settings t = t.file_picker_settings
+let soft_wrap t = t.soft_wrap
 let terminal_snapshot t = t.terminal_snapshot
 let terminal_inspection t = t.terminal_inspection
 let terminal_generation t = t.terminal_generation
@@ -1011,7 +1016,12 @@ let apply_configuration ?theme_override t (settings : Cobalt_config_runtime.Sett
       let host = if Option.is_some t.theme_picker then
           Host.focus (Host.invalidate_paste t.host Theme_picker_tile.id) t.theme_picker_return
         else t.host in
-      Ok { t with completion_enabled = settings.completion_enabled
+       let t =
+         if Bool.equal t.soft_wrap settings.soft_wrap then t
+         else { t with scroll = Scroll.zero; rows = None
+                ; scrolls = Map.empty (module Pane_buffer)
+                ; wheel_scrolls = Map.empty (module Pane_buffer) } in
+       Ok { t with completion_enabled = settings.completion_enabled
         ; signature_help_enabled = settings.signature_help_enabled
         ; completion_ghost_enabled = settings.completion_ghost_preview
         ; completion_min_prefix_chars = settings.completion_min_prefix_chars
@@ -1020,6 +1030,9 @@ let apply_configuration ?theme_override t (settings : Cobalt_config_runtime.Sett
         ; configuration_theme_override; theme; theme_picker = None; host
         ; completion_colors = settings.completion_colors
         ; file_picker_settings = settings.file_picker
+        ; soft_wrap = settings.soft_wrap
+        ; document_decorations_enabled =
+            t.document_decorations_override || settings.document_decorations
         ; prefs = { t.prefs with line_numbers }
         ; bare_prefs = { line_numbers } }
 ;;
@@ -3188,23 +3201,47 @@ let cursor_cells editor =
            | Normal | Visual _ -> false) )
 ;;
 
+let editor_visual_layout ~enabled editor ~width =
+  let text = Editor.text editor in
+  let end_cursor =
+    let line = Editor.cursor_line editor in
+    if enabled && Mode.equal (Editor.mode editor) Insert
+       && Editor.cursor editor = Text_buffer.line_end text line
+    then
+      let line, (column, _) = cursor_cells editor in
+      Some (line, column)
+    else None in
+  Visual_layout.create
+    ?end_cursor ~enabled text ~width
+;;
+
+let visual_layout t ~width =
+  editor_visual_layout
+    ~enabled:(soft_wrap t && Option.is_none (Session.input_directory t.session))
+    (Controller.editor t.controller) ~width
+;;
+
 let fitted_scroll_in ?(buffers_in_status = false) ?split_tabs t ~allocation ~reserve_status_row =
   let editor = Controller.editor t.controller in
-  let text = Editor.text editor in
-  let line_count = Text_buffer.line_count text in
+  let { Geometry.text = viewport; _ } = geometry_in ~buffers_in_status ?split_tabs t ~allocation ~reserve_status_row in
+  let layout = visual_layout t ~width:viewport.width in
+  let line_count = Visual_layout.count layout in
+  let wrapped = soft_wrap t && Option.is_none (Session.input_directory t.session) in
+  let reset_left scroll = if wrapped then { scroll with Scroll.left = 0 } else scroll in
   match wheel_scroll t with
-  | Some scroll -> { scroll with top = Int.min scroll.top (line_count - 1) }
+  | Some scroll -> reset_left { scroll with top = Int.min scroll.top (line_count - 1) }
   | None ->
     let line, span = cursor_cells editor in
-    let { Geometry.text = viewport; _ } = geometry_in ~buffers_in_status ?split_tabs t ~allocation ~reserve_status_row in
+    let line, span = Visual_layout.cursor layout ~width:viewport.width ~line ~span in
     Scroll.fit
-      t.scroll
+      (reset_left t.scroll)
       ~fill:(not ([%equal: int option] t.rows (Some viewport.height)))
       ~line
       ~span
       ~rows:viewport.height
       ~cols:viewport.width
       ~line_count
+    |> reset_left
 ;;
 
 let follow_cursor t =
@@ -3218,9 +3255,11 @@ let follow_cursor t =
 
 let cursor_position_in ?(buffers_in_status = false) ?split_tabs t ~allocation ~reserve_status_row =
   if not (has_document t) then None else
-  let cursor_line, (start, _) = cursor_cells (Controller.editor t.controller) in
   let scroll = fitted_scroll_in ~buffers_in_status ?split_tabs t ~allocation ~reserve_status_row in
   let { Geometry.text = viewport; _ } = geometry_in ~buffers_in_status ?split_tabs t ~allocation ~reserve_status_row in
+  let line, span = cursor_cells (Controller.editor t.controller) in
+  let layout = visual_layout t ~width:viewport.width in
+  let cursor_line, (start, _) = Visual_layout.cursor layout ~width:viewport.width ~line ~span in
   let x = start - scroll.left
   and y = cursor_line - scroll.top in
   if x >= 0 && x < viewport.width && y >= 0 && y < viewport.height
@@ -3528,14 +3567,18 @@ let view_feedback t ~before ~width ~height (view : View_command.t) : string opti
    preferred column. *)
 let scroll_view t ~width ~height (scroll : View_command.Scroll.t) ~count =
   let t = follow_cursor t in
-  let rows = (geometry t ~width ~height).text.height in
+  let viewport = (geometry t ~width ~height).text in
+  let rows = viewport.height in
   if rows <= 0
   then t
   else (
     let editor = Controller.editor t.controller in
-    let line_count = Text_buffer.line_count (Editor.text editor) in
+    let layout = visual_layout t ~width:viewport.width in
+    let line_count = Visual_layout.count layout in
     let last = line_count - 1 in
-    let line = Editor.cursor_line editor in
+    let logical_line, span = cursor_cells editor in
+    let line, (column, _) = Visual_layout.cursor layout ~width:viewport.width
+      ~line:logical_line ~span in
     let top = t.scroll.top in
     let half = Int.max 1 (rows / 2) in
     let top, target =
@@ -3555,7 +3598,12 @@ let scroll_view t ~width ~height (scroll : View_command.Scroll.t) ~count =
     in
     let target = Int.clamp_exn target ~min:top ~max:(Int.min last (top + rows - 1)) in
     let controller =
-      if target > line
+      if target <> line && soft_wrap t && Option.is_none (Session.input_directory t.session)
+      then
+        let offset = Visual_layout.offset layout (Editor.text editor) ~row:target ~column in
+        Result.ok (Controller.move_to_offset t.controller offset)
+        |> Option.value ~default:t.controller
+      else if target > line
       then Controller.move t.controller Down ~count:(Some (target - line))
       else if target < line
       then Controller.move t.controller Up ~count:(Some (line - target))
@@ -6468,6 +6516,7 @@ type pointer_pane =
   ; text_rect : Geometry.Rect.t
   ; target_scroll : Scroll.t
   ; target_directory : Cobalt_app.Directory_buffer.t option
+  ; target_layout : Visual_layout.t
   }
 
 let contains (rect : Geometry.Rect.t) ~x ~y =
@@ -6482,7 +6531,9 @@ let directory_pointer_pane t ~width ~height ~(side : Tile_shell.Layout.t option)
         ; target_text = Editor.text (Controller.editor ui.controller)
         ; text_rect = (geometry_in ui ~allocation ~reserve_status_row ~buffers_in_status).text
         ; target_scroll = fitted_scroll_in ui ~allocation ~reserve_status_row ~buffers_in_status
-        ; target_directory = Some directory
+         ; target_directory = Some directory
+         ; target_layout = Visual_layout.create ~enabled:false
+             (Editor.text (Controller.editor ui.controller)) ~width:0
         } in
     match side with
     | Some layout ->
@@ -6521,7 +6572,9 @@ let pointer_pane t ~file_ui ~width ~height ~side ~x ~y ~text_only =
           ; target_text = Editor.text (Controller.editor controller)
           ; text_rect = pane.geometry.text
           ; target_scroll = pane.scroll
-          ; target_directory = None
+           ; target_directory = None
+           ; target_layout = editor_visual_layout ~enabled:(soft_wrap file_ui)
+               (Controller.editor controller) ~width:pane.geometry.text.width
           }))
 ;;
 
@@ -6647,7 +6700,7 @@ let apply_pointer_click_or_wheel t ~width ~height ~x ~y ~action =
       | Some pane ->
         let text = pane.target_text in
         let scroll = pane.target_scroll in
-        let line_count = Text_buffer.line_count text in
+        let line_count = Visual_layout.count pane.target_layout in
         match action with
         | (`Wheel_up | `Wheel_down) as wheel ->
           (* Do not refit or signal the view host: even background panes retain
@@ -6690,12 +6743,10 @@ let apply_pointer_click_or_wheel t ~width ~height ~x ~y ~action =
              let positioned = Result.bind focused ~f:(fun session ->
                if not place then Ok session
                else
-                 let start = Text_buffer.line_start text line in
-                 let offset = if Option.is_some pane.target_directory then start else
-                   let layout = Text_buffer.line_layout text ~width:Cell_map.width line in
-                   let column = scroll.left + (x - pane.text_rect.x) in
-                   start + Option.value (Cell_layout.Index.pos_of_column layout column)
-                     ~default:(Cell_layout.Index.length layout) in
+                  let offset = if Option.is_some pane.target_directory then
+                    Text_buffer.line_start text line else
+                    let column = scroll.left + (x - pane.text_rect.x) in
+                    Visual_layout.offset pane.target_layout text ~row:line ~column in
                  let controller = Option.value_exn (Session.active_controller session) in
                  Result.map (Controller.place_cursor controller offset) ~f:(Session.replace_active session))
              in
@@ -7294,6 +7345,9 @@ let receive_silver_connect_result t ~generation result =
 
 let document_decorations_enabled t = t.document_decorations_enabled
 let document_decorations_available t = t.document_decorations_available
+let enable_document_decorations_override t =
+  { t with document_decorations_override = true; document_decorations_enabled = true }
+;;
 let with_document_decorations ?enabled t ~available =
   { t with document_decorations_available = available
     ; document_decorations_enabled = Option.value enabled ~default:t.document_decorations_enabled }

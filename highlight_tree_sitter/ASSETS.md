@@ -28,6 +28,9 @@ C++ uses a [vendored grammar](cpp_grammar/ASSETS.md) and predicate-free
 structural captures in `cpp_queries.ml`. Include paths and declarations are
 highlighted without loading headers or resolving foreign symbols.
 
+MATLAB (`.m`) uses a [vendored grammar](matlab_grammar/ASSETS.md). Highlighting
+does not require a MATLAB installation or a running language server.
+
 Package release: Mosaic commit `bbaec9a2b49eccc7be958df1a3fc3f53443787b8`.
 Archive SHA-256:
 `9e4e90d17f9b2af1b07071fe425bc2c519c849c4f1d1ab73cde512be2d874849`.

@@ -40,13 +40,14 @@ session-local rather than saved across editor restarts.
 - **Themes:** live preview and dark/light palettes, including monochrome,
   retro-terminal, and warm paper variants. `--list-themes` is the live catalog.
 - **Highlighting:** local syntax highlighting for C++, Rust, Bluespec Classic and Bluespec SystemVerilog,
-  OCaml, Verilog, SystemVerilog, and AT&T/GAS assembly (`.s` / `.S`).
-- **Optional Markdown styles:** `--markdown` or **Toggle document decorations**
-  adds source-preserving heading/emphasis/code/link/list styles for
+  MATLAB, OCaml, Verilog, SystemVerilog, and AT&T/GAS assembly (`.s` / `.S`).
+- **Optional Markdown styles:** `--markdown`, `View.set_document_decorations true`
+  in configuration, or **Toggle document decorations** enables source-preserving
+  heading/emphasis/code/link/list styles for
   `.md`/`.markdown`. Default-off; no concealed syntax, aligned tables or preview
   layout. The provider is removable at build time; a no-provider binary shares
   normal editing behavior.
-- **Language servers:** `rust-analyzer` for Rust, `ocamllsp` for OCaml,
+- **Language servers:** `rust-analyzer` for Rust, `matlab-language-server` for MATLAB, `ocamllsp` for OCaml,
   `slang-server` for Verilog/SystemVerilog, and opt-in `blues lsp` for BSV
   completion and definitions. The live **Language servers** report (`Space l i`)
   shows attachment and process state.
@@ -90,7 +91,8 @@ and bounded per-snapshot layout caches are additional. Large-file edits remain c
 ### Unicode and display
 
 Movement and deletion use code points rather than grapheme clusters. CRLF is
-unsupported, and long lines scroll horizontally rather than wrap.
+unsupported. Long lines scroll horizontally by default; optional soft wrapping
+is enabled with `View.set_soft_wrap true`.
 
 ### Directory operations
 

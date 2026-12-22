@@ -19,7 +19,7 @@ let wait_for description predicate =
   loop ()
 ;;
 
-let run ~root =
+let run ~root ~file ~server ~language_id =
   let log = Filename.concat root "lsp.log" in
   let methods () =
     if Stdlib.Sys.file_exists log
@@ -58,7 +58,7 @@ let run ~root =
   let%bind () = Scheduler.yield () in
   assert (not (received "spawn"));
   Bonsai_term_test.do_actions handle
-    [ Open { project_root = root; relative_file = "first.ml"; position = None } ];
+    [ Open { project_root = root; relative_file = file; position = None } ];
   let%bind () = wait_for "C1 open acknowledgement" (fun () ->
     display ();
     Option.is_some !open_reply)
@@ -71,10 +71,18 @@ let run ~root =
     display ();
     let text = text () in
     received "textDocument/didOpen"
-    && List.for_all [ "Language servers (live)"; "ocamllsp#1"; "Status: Running" ]
+    && List.for_all [ "Language servers (live)"; server ^ "#1"; "Status: Running" ]
          ~f:(fun substring -> String.is_substring text ~substring))
   in
   assert (received "initialize");
+  let open Yojson.Safe.Util in
+  let payloads = In_channel.read_lines (Filename.concat root "payloads.log")
+    |> List.map ~f:Yojson.Safe.from_string in
+  let opened = List.find_exn payloads ~f:(fun json ->
+    String.equal (json |> member "method" |> to_string) "textDocument/didOpen") in
+  assert (String.equal
+    (opened |> member "params" |> member "textDocument" |> member "languageId" |> to_string)
+    language_id);
   Bonsai.Expert.Var.set visible false;
   display ();
   assert (not (received "shutdown"));
@@ -92,5 +100,8 @@ let run ~root =
 
 let () =
   let root = Sys.getenv_exn "HOSTED_LSP_TEST_ROOT" in
-  Thread_safe.block_on_async_exn (fun () -> run ~root)
+  let file = Sys.getenv_exn "HOSTED_LSP_TEST_FILE" in
+  let server = Sys.getenv_exn "HOSTED_LSP_TEST_SERVER" in
+  let language_id = Sys.getenv_exn "HOSTED_LSP_TEST_LANGUAGE_ID" in
+  Thread_safe.block_on_async_exn (fun () -> run ~root ~file ~server ~language_id)
 ;;

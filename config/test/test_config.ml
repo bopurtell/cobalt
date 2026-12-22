@@ -52,6 +52,8 @@ let () =
   Completion.set_prefer_local_snippets false;
   View.set_line_numbers true;
   View.set_relative_line_numbers true;
+  View.set_soft_wrap true;
+  View.set_document_decorations true;
   View.set_startup_workspace true;
   View.set_startup_silver_overview false;
   View.set_startup_layout `Silver;
@@ -66,6 +68,8 @@ let () =
       { completion_enabled = false; signature_help_enabled = false; completion_ghost_preview = true
       ; completion_min_prefix_chars = 3; completion_prefer_local_snippets = false
       ; completion_colors = []; line_numbers = true; relative_line_numbers = true
+      ; soft_wrap = true
+      ; document_decorations = true
       ; startup_workspace = true; startup_silver_overview = false
       ; startup_layout = Some Silver; silver_auto_connect = true; restore_session = false
       ; file_picker = { include_ignored = true; max_candidates = 100_000
@@ -330,11 +334,32 @@ let () = Snippets.add ~id:"invalid.first" ~prefix:"q" "${UNKNOWN}";
         let decoded = Loader.For_testing.decode (protocol8 ^ suffix) |> Or_error.ok_exn in
         check ([%equal: Settings.Startup_layout.t option] decoded.startup_layout layout
                && Bool.equal decoded.silver_auto_connect auto
-               && Bool.equal decoded.restore_session restore) "v8 Phase 2 settings");
+               && Bool.equal decoded.restore_session restore
+               && not decoded.soft_wrap) "v8 Phase 2 settings and soft wrap default");
     List.iter [""; "none\n"; "none\nfalse\n"; "Silver\nfalse\ntrue\n"; "zen\nfalse\ntrue\n";
                "none\nFALSE\ntrue\n"; "none\nfalse\ntrue\nextra\n"] ~f:(fun suffix ->
       check (Result.is_error (Loader.For_testing.decode (protocol8 ^ suffix)))
         "malformed v8 settings accepted");
+    let protocol9 = String.substr_replace_first protocol8 ~pattern:"COBALT_SETTINGS_8"
+      ~with_:"COBALT_SETTINGS_9" ^ "none\nfalse\ntrue\n" in
+    List.iter [true; false] ~f:(fun soft_wrap ->
+      let decoded = Loader.For_testing.decode (protocol9 ^ Bool.to_string soft_wrap ^ "\n")
+        |> Or_error.ok_exn in
+      check (Bool.equal decoded.soft_wrap soft_wrap && not decoded.document_decorations)
+        "v9 soft wrap roundtrip and document decorations default");
+    List.iter [""; "true"; "TRUE\n"; "1\n"; "false\nextra\n"] ~f:(fun suffix ->
+      check (Result.is_error (Loader.For_testing.decode (protocol9 ^ suffix)))
+        "malformed v9 soft wrap accepted");
+    let protocol10 = String.substr_replace_first protocol9 ~pattern:"COBALT_SETTINGS_9"
+      ~with_:"COBALT_SETTINGS_10" ^ "true\n" in
+    List.iter [true; false] ~f:(fun document_decorations ->
+      let decoded = Loader.For_testing.decode
+        (protocol10 ^ Bool.to_string document_decorations ^ "\n") |> Or_error.ok_exn in
+      check (decoded.soft_wrap && Bool.equal decoded.document_decorations document_decorations)
+        "v10 document decorations roundtrip");
+    List.iter [""; "true"; "TRUE\n"; "1\n"; "false\nextra\n"] ~f:(fun suffix ->
+      check (Result.is_error (Loader.For_testing.decode (protocol10 ^ suffix)))
+        "malformed v10 document decorations accepted");
     let%bind () = Deferred.List.iter ~how:`Sequential
       ["set_max_candidates", 0; "set_max_candidates", -1;
        "set_max_total_path_bytes", 0; "set_max_total_path_bytes", -1]

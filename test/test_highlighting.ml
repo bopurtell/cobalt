@@ -72,6 +72,7 @@ let%test_unit "case-sensitive detection, initial highlights and per-document ide
     ; Some "f.s", Gas; Some "f.S", Gas; Some "f.asm", Plain
     ; Some "f.ASM", Plain; Some "f.s.bak", Plain; Some "f.S.bak", Plain
     ; Some "f.rs", Rust; Some "f.RS", Plain; Some "f.rs.bak", Plain
+    ; Some "f.m", Matlab; Some "f.M", Plain; Some "f.m.bak", Plain
     ; Some "f.cc", Cpp; Some "f.cpp", Cpp; Some "f.cxx", Cpp; Some "f.C", Cpp
     ; Some "f.hh", Cpp; Some "f.hpp", Cpp; Some "f.hxx", Cpp
     ; Some "f.cc.bak", Plain; Some "f.h", Plain; Some "f.c", Plain
@@ -87,6 +88,7 @@ let%test_unit "case-sensitive detection, initial highlights and per-document ide
          | Bsv -> "package Example; endpackage\n"
          | Classic -> "package Example where\n"
          | Cpp -> "extern \"C\" int tick() { return 1; }\n"
+         | Matlab -> "function y = f(x)\ny = x + 1;\nend\n"
         | Ocaml | Plain -> "let f x = x\n"
       in
       let t = create ?path initial in

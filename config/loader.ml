@@ -70,6 +70,8 @@ let decode text =
     | "COBALT_SETTINGS_6" -> 6
     | "COBALT_SETTINGS_7" -> 7
     | "COBALT_SETTINGS_8" -> 8
+    | "COBALT_SETTINGS_9" -> 9
+    | "COBALT_SETTINGS_10" -> 10
     | _ -> failwith "malformed or unsupported settings result" in
   let completion_enabled = boolean () in
   let completion_ghost_preview = boolean () in
@@ -137,12 +139,16 @@ let decode text =
   let silver_auto_connect =
     if version >= 8 then boolean () else Settings.default.silver_auto_connect in
   let restore_session = if version >= 8 then boolean () else Settings.default.restore_session in
+  let soft_wrap = if version >= 9 then boolean () else Settings.default.soft_wrap in
+  let document_decorations =
+    if version >= 10 then boolean () else Settings.default.document_decorations in
   (match !lines with
    | [ "" ] -> ()
    | _ -> failwith "malformed settings result framing");
   Settings.validate
     { completion_enabled; signature_help_enabled; completion_ghost_preview; completion_min_prefix_chars
-    ; completion_prefer_local_snippets; completion_colors; line_numbers; relative_line_numbers
+    ; completion_prefer_local_snippets; completion_colors; line_numbers; relative_line_numbers; soft_wrap
+    ; document_decorations
     ; startup_workspace; startup_silver_overview; startup_layout; silver_auto_connect
     ; restore_session; file_picker; theme; snippets }
   |> Or_error.ok_exn

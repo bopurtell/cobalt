@@ -717,6 +717,24 @@ and server status. Multi-crate projects share a server at the Cargo workspace
 root. Cobalt looks for `rust-analyzer` on `PATH`; set `RUST_ANALYZER` to select
 a different executable. Rust syntax highlighting also works without a server.
 
+#### MATLAB
+
+Cobalt highlights MATLAB `.m` scripts, functions and classes without any external
+tools. For completion, diagnostics and navigation, put the
+[MathWorks MATLAB language server](https://github.com/mathworks/MATLAB-language-server)
+(`matlab-language-server`) on `PATH` and install MATLAB R2021b or later. If you
+already use Mason, its [`matlab-language-server` package](https://mason-registry.dev/registry/list#matlab-language-server)
+provides the executable; make sure Mason’s `bin` directory is on Cobalt’s `PATH`.
+Set `MATLAB_LANGUAGE_SERVER` to use a specific server executable. If `matlab`
+is not on `PATH`, set `MATLAB_INSTALL_PATH` to the MATLAB installation directory
+(for example `/usr/local/MATLAB/R2025a`). Files share a server at the nearest
+`.git` root, or in the file’s directory when there is no enclosing repository.
+Open a `.m` file and press `Space l i` to check the server status, `Ctrl-n` in
+Insert mode to request completions, or `gd` on a function call to jump to its
+definition.
+
+#### Bluespec
+
 For Bluespec SystemVerilog (`.bsv`), highlighting needs no setup. To also get
 completion and cross-package definition jumps, install **Blues** and open a
 project with `blues_compdb.json` or `blues.toml`. See the [setup and sample
@@ -2229,7 +2247,7 @@ the editor, discarding unsaved changes, after restoring the terminal.
 ## Syntax highlighting
 
 Cobalt highlights OCaml implementation (`.ml`) and interface (`.mli`) files, plus
-SystemVerilog (`.sv`, `.svh`), Verilog (`.v`, `.vh`), Rust (`.rs`), Bluespec
+SystemVerilog (`.sv`, `.svh`), Verilog (`.v`, `.vh`), Rust (`.rs`), MATLAB (`.m`), Bluespec
 SystemVerilog (`.bsv`), Bluespec Classic (`.bs`), C++ (`.cc`, `.cpp`, `.cxx`, `.C`, `.hh`, `.hpp`, `.hxx`),
 and AT&T/GAS assembly (`.s`, `.S`) locally.
 `.asm` is unsupported, not Intel syntax.
@@ -2331,8 +2349,10 @@ cobalt --markdown README.md
 ```
 
 In the command palette (`Space c c`), choose **Toggle document decorations** to
-turn it on or off for the session. There is no configuration-file setting for it
-yet. Ordinary launches remain unchanged.
+turn it on or off for the session. To enable it by default, add
+`View.set_document_decorations true` to `config.ml`. Reloading the configuration
+restores that preference (or enabled when launched with `--markdown`).
+Ordinary launches remain unchanged unless configured.
 
 The optional provider recognizes `.md` and `.markdown`, ASCII-case-insensitively.
 It styles heading levels, emphasis/strong text, inline and fenced/indented code,
@@ -2364,8 +2384,9 @@ the same unchanged source on every redraw; editing or toggling can retry.
 The provider and both pinned Tree-sitter grammars live under `markdown/`; the
 screen, input, application and UI host do not import that concrete library.
 `bin/cobalt_no_provider.exe` uses the same CLI/UI without linking the provider.
-Requesting `--markdown` in such a build reports unavailability without preventing
-editing or saving. Removing `markdown/` from build inputs also makes the default
+Requesting decorations through configuration or `--markdown` in such a build
+reports unavailability without preventing editing or saving. Removing `markdown/`
+from build inputs also makes the default
 executable select that stub. See the
 [asset/provenance and budget record](../markdown/ASSETS.md), the
 [implementation plan](plans/markdown_decorations.md), and the
@@ -2428,7 +2449,9 @@ the screen limits the width, the text gets the gutter's cells instead. Numbers
 off also lets the border fit on a slightly narrower screen.
 
 The view scrolls only as far as it must to keep the cursor visible: there is no
-scroll margin, and long lines scroll sideways rather than wrap. When the terminal
+scroll margin. Long lines scroll sideways by default. Set `View.set_soft_wrap true`
+in `config.ml` to wrap them visually within the text viewport without inserting
+newlines. When the terminal
 is resized, the tile, gutter, and scroll are fitted to the new size at once,
 without waiting for a key. Any size works, down to 1×1; when no text cell fits,
 the cursor is hidden until there is room again.
@@ -2873,7 +2896,7 @@ and changes made to the file by other programs are not detected.
 - A combining mark is drawn with the character before it only when that
   character is drawn as itself; after a TAB, an escape form, or the left edge
   of the view it is not drawn.
-- No soft wrapping: long lines scroll horizontally.
+- Long lines scroll horizontally by default; `View.set_soft_wrap true` enables visual wrapping.
 - One editor group and one directory presentation. The only `:` command is `:e!`; there is no general Ex
   prompt. Search and local OCaml/Verilog/SystemVerilog syntax highlighting are supported; semantic tokens,
   other languages and language-server features beyond diagnostics are not. Word motions use the

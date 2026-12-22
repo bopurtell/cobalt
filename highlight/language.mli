@@ -1,6 +1,6 @@
 open! Core
 
-type t = Plain | Ocaml | Ocaml_interface | Systemverilog | Gas | Rust | Bsv | Classic | Cpp
+type t = Plain | Ocaml | Ocaml_interface | Systemverilog | Gas | Rust | Bsv | Classic | Cpp | Matlab
 [@@deriving sexp_of, equal]
 
 (** Case-sensitive .ml/.mli, .sv/.svh/.v/.vh, .s/.S, .rs and .bsv. Verilog uses the

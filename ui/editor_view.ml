@@ -233,13 +233,14 @@ let component ?layout ?terminal ?snippets ?configuration ?startup_configuration 
   let appearance = match appearance with
     | None -> Bonsai.return None
     | Some appearance -> let%arr appearance in Some appearance in
-  (* Session opt-in is applied after configuration; providers are injected only
+  (* Explicit opt-in is applied after configuration; providers are injected only
      by executable composition. Neither screen rendering nor config loads them. *)
   let document_decorations = Option.value_or_thunk document_decoration_host ~default:(fun () ->
     Document_decoration_host.create
       (Option.value document_decorations ~default:Document_decoration_host.Factory.unavailable)) in
-  let initial_ui = Ui_state.with_document_decorations
-    ~enabled:document_decorations_enabled initial_ui ~available:false
+  let initial_ui =
+    (if document_decorations_enabled then Ui_state.enable_document_decorations_override initial_ui
+     else initial_ui)
     |> Document_decoration_host.follow ~parse:false document_decorations in
   let initial_ui = if Option.is_some on_toggle_terminal
     then Ui_state.with_external_terminal initial_ui else initial_ui in

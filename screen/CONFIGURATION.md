@@ -12,6 +12,8 @@ changing any state, even when a CLI override is present. Failure returns `Error`
 without dismissing completion or changing buffers/preferences. Success replaces all
 supported settings, dismisses completion and theme preview, and preserves text and
 unrelated layout preferences. Numbers map to Absolute/Off in both presentation profiles.
+Document decorations follow the configured preference or explicit startup opt-in;
+provider availability and the session palette toggle remain independent.
 
 Palette `configuration.reload` / `Reload_configuration` only queues a generation.
 Drain `take_config_reload_requests`, run the helper outside screen, and deliver

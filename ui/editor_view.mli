@@ -120,8 +120,9 @@ val app
             Also installed on explicit picker hosts' initial UI state. *)
     -> ?document_decorations:Document_decoration_host.Factory.t
     -> ?document_decorations_enabled:bool
-         (** Session-only opt-in, applied after startup configuration; false by
-             default. Without an available factory, requests notify once. *)
+         (** Explicit opt-in, applied after startup configuration and retained
+             across reloads. False or omitted uses the configured preference.
+             Without an available factory, requests notify once. *)
     -> ?smear_enabled:bool
    -> ?zen:bool
    -> ?bare:bool

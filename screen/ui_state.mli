@@ -90,14 +90,18 @@ module Input : sig
 end
 
 type t
-(** Session-only preference and composition availability; no provider state. *)
+(** Active preference and composition availability; no provider state. *)
 val document_decorations_enabled : t -> bool
 val document_decorations_available : t -> bool
 val with_document_decorations : ?enabled:bool -> t -> available:bool -> t
+(** Explicit startup opt-in, such as [--markdown], retained across configuration reloads.
+    The active preference can still be toggled for the session. *)
+val enable_document_decorations_override : t -> t
 (** Frontend-resolved loader path (or its resolution error). Opening configuration
     uses normal buffer ownership and never creates the file or parent directories. *)
 val with_configuration_path : t -> (string, string) Result.t -> t
 val file_picker_settings : t -> Cobalt_config_runtime.Settings.File_picker.t
+val soft_wrap : t -> bool
 val take_word_index_request : t -> t * word_index_request option
 val receive_word_index : t -> word_index_request -> Cobalt_completion.Model.Buffer_words.t -> t
 
@@ -905,6 +909,7 @@ val geometry : t -> width:int -> height:int -> Geometry.t
     rows differs from the last applied input's, that is, after a resize; otherwise a view
     scrolled past the end stays put (see {!Scroll.fit}). *)
 val fitted_scroll : t -> width:int -> height:int -> Scroll.t
+val visual_layout : t -> width:int -> Visual_layout.t
 
 (** Explicit-allocation counterparts of the workspace queries above. All three use the
     same allocation and explicit status policy; scroll positions remain document

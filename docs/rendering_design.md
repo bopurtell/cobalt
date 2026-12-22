@@ -104,7 +104,8 @@ same effective rectangles. In particular, cursor screen coordinates include
 tile position, border, and gutter offsets.
 
 Keep document placement separate from scroll position. A long line scrolls
-inside the text viewport; it does not move the tile. Soft wrapping is deferred.
+inside the text viewport; it does not move the tile. With `View.set_soft_wrap true`,
+long lines instead wrap visually to the text viewport without changing the document.
 After layout adjustment or resize, recompute scroll bounds and keep the cursor
 visible without changing its document position.
 
@@ -337,7 +338,7 @@ checks rather than declaring visual quality verified from text snapshots.
 - User-controlled visibility and placement of supporting panels. Opening panels
   should respect preferred document placement rather than blindly recenter it.
 - Persistent layout/theme preferences and optional named profiles.
-- Light themes, richer theme selection, wrapping, and additional focus modes.
+- Light themes, richer theme selection, and additional focus modes.
 - Multiple document panes when workspace support exists.
 
 Several of these proposals are now implemented; see the current editor reference.

@@ -99,6 +99,8 @@ module Config : sig
       At selection/start the built-in honors [BLUES_LSP], otherwise uses PATH. *)
   val blues : t
 
+  val matlab : t
+
   (** Selects a built-in server for [path], resolving program overrides at call time,
        or [None] for unsupported files. *)
   val for_path : string -> t option

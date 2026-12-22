@@ -1,0 +1,15 @@
+; Generated grammar assets from acristoffers/tree-sitter-matlab at
+; 1bdb8cf5e73620892a199f659ceb9c06d02e4b2f (MIT).
+(rule
+ (target parser.c)
+ (deps parser.c.gz)
+ (action (with-stdout-to %{target} (run gzip -dc %{deps}))))
+
+(library
+ (name cobalt_tree_sitter_matlab)
+ (package cobalt)
+ (libraries tree-sitter)
+ (foreign_stubs
+  (language c)
+  (names parser scanner binding)
+  (extra_deps tree_sitter/parser.h tree_sitter/alloc.h tree_sitter/array.h)))

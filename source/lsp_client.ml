@@ -129,6 +129,18 @@ module Config = struct
     }
   ;;
 
+  let matlab =
+    { source = "matlab-language-server"
+    ; prog = "matlab-language-server"
+    ; args = [ "--stdio" ]
+    ; applies_to = (fun path ->
+        match snd (Filename.split_extension path) with Some "m" -> true | _ -> false)
+    ; language_id = (fun _ -> "matlab")
+    ; root_markers = [ ".git" ]
+    ; shutdown_grace = Time_ns.Span.of_int_ms 1000
+    }
+  ;;
+
   let resolve_builtin t =
     if phys_equal t rust_analyzer then
       { t with prog = Option.value (Sys.getenv "RUST_ANALYZER") ~default:t.prog }
@@ -136,6 +148,15 @@ module Config = struct
       { t with prog = Option.value (Sys.getenv "CLANGD") ~default:t.prog }
     else if phys_equal t blues then
       { t with prog = Blues_backend.resolve_program () }
+    else if phys_equal t matlab then
+      let args =
+        match Sys.getenv "MATLAB_INSTALL_PATH" with
+        | Some path when not (String.is_empty path) ->
+          t.args @ [ "--matlabInstallPath"; path ]
+        | _ -> t.args
+      in
+      { t with prog = Option.value (Sys.getenv "MATLAB_LANGUAGE_SERVER") ~default:t.prog
+      ; args }
     else if phys_equal t slang_server then
       let prog = match Sys.getenv "SLANG_SERVER" with
         | Some prog -> prog
@@ -152,7 +173,7 @@ module Config = struct
   ;;
 
   let for_path path =
-    List.find [ ocamllsp; slang_server; rust_analyzer; clangd; blues ] ~f:(fun t -> t.applies_to path)
+    List.find [ ocamllsp; slang_server; rust_analyzer; clangd; blues; matlab ] ~f:(fun t -> t.applies_to path)
     |> Option.map ~f:resolve_builtin
   ;;
 

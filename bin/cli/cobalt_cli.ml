@@ -121,7 +121,7 @@ let command ?(project_sessions = true) ~document_decorations ~silver_overview ()
      and synthetic_checker = flag "--synthetic-checker" no_arg
        ~doc:" Run a synthetic diagnostic checker (ERROR/TODO lines) for manual review"
      and no_lsp = flag "--no-lsp" no_arg
-        ~doc:" Do not run a language server (ocamllsp or slang-server)"
+        ~doc:" Do not run language servers"
       and smear_enabled = flag "--smear" no_arg
         ~doc:" Enable the animated smear cursor (default off; Space v s toggles)"
       and markdown = flag "--markdown" no_arg

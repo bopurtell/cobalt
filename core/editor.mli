@@ -258,6 +258,7 @@ val go_to_offset : t -> int -> t Or_error.t
     end Visual selection or block insertion (remaining in Insert). Text and
     history are unchanged. *)
 val place_cursor : t -> int -> t Or_error.t
+val move_to_offset : t -> int -> t Or_error.t
 
 module Pane_view : sig
   type t

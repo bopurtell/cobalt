@@ -279,6 +279,13 @@ let with_pane_view ?(copy = false) t (view : Pane_view.t) =
 
 let commit t = { t with history = History.commit t.history ~after:(snapshot t) }
 
+let move_to_offset t offset =
+  if not (B.is_boundary t.text offset) then Or_error.error_string "Invalid document byte boundary"
+  else
+    let t = set_cursor ~line_break:true (commit { t with block_insert = None; message = None }) offset in
+    Ok { t with selection = Option.map t.selection ~f:(fun s -> { s with active = t.cursor }) }
+;;
+
 (* [text] must differ from [t.text]. Joins the active transaction, starting one if
    needed. *)
 let edit t ~text ~cursor =
@@ -478,6 +485,7 @@ let toggle_comments t (first, last) =
     | Cpp | Rust | Systemverilog | Bsv -> Some "//"
     | Gas -> Some "#"
     | Classic -> Some "--"
+    | Matlab -> Some "%"
     | Plain | Ocaml | Ocaml_interface -> None
   in
   match marker with

@@ -221,8 +221,8 @@ let%expect_test "production host starts after configuration; redraws and palette
   let f = fixture () in
   let controller = Ui_state.controller (ui "anchor\nbody") in
   let handle = Bonsai_term_test.create_handle
-    (Editor_view.app ~document_decorations:f.factory ~document_decorations_enabled:true
-      ~startup_configuration:(Ok Cobalt_config_runtime.Settings.default) ~bare:true
+    (Editor_view.app ~document_decorations:f.factory
+      ~startup_configuration:(Ok { Cobalt_config_runtime.Settings.default with document_decorations = true }) ~bare:true
       controller ~exit:(fun () -> Bonsai_term.Effect.Ignore)) in
   let recompute () =
     for _ = 1 to 3 do Bonsai_test.Handle.recompute_view handle done in
@@ -256,7 +256,9 @@ let%expect_test "production host starts after configuration; redraws and palette
 
 let%test_unit "unavailable composition emits one bounded notice and remains an editing UI" =
   let host = Host.create Host.Factory.unavailable in
-  let initial = enable (ui "anchor\nbody") |> Host.follow host in
+  let initial = Ui_state.apply_configuration (ui "anchor\nbody")
+      { Cobalt_config_runtime.Settings.default with document_decorations = true }
+    |> Result.ok_or_failwith |> Host.follow host in
   assert (not (Ui_state.document_decorations_available initial));
   assert (Option.value_map (Ui_state.capture_notice initial) ~default:false
     ~f:(String.equal "Document decorations unavailable in this build"));
@@ -281,18 +283,71 @@ let%test_unit "unavailable composition emits one bounded notice and remains an e
   done
 ;;
 
-let%test_unit "configuration application preserves both enabled and disabled session choices" =
+let%test_unit "configuration application updates provider lifecycle and preserves CLI opt-in" =
   let f = fixture () in
-  let initial = enable (ui "anchor\nbody") |> Host.follow f.host in
-  let configured = Ui_state.apply_configuration initial Cobalt_config_runtime.Settings.default
+  let module Settings = Cobalt_config_runtime.Settings in
+  let initial = ui "anchor\nbody" |> Host.follow f.host in
+  let configured = Ui_state.apply_configuration initial { Settings.default with document_decorations = true }
     |> Result.ok_or_failwith |> Host.follow f.host in
   assert (Ui_state.document_decorations_enabled configured && !(f.parses) = 1);
-  let disabled = disable configured |> Host.follow f.host in
-  let configured = Ui_state.apply_configuration disabled Cobalt_config_runtime.Settings.default
+  let configured = Ui_state.apply_configuration configured Settings.default
     |> Result.ok_or_failwith |> Host.follow f.host in
   assert (not (Ui_state.document_decorations_enabled configured) && !(f.parses) = 1);
-  assert (Ui_state.document_decorations_available configured)
+  assert (!(f.closes) = 1 && Ui_state.document_decorations_available configured);
+  let overridden = Ui_state.enable_document_decorations_override configured
+    |> Host.follow f.host in
+  assert (Ui_state.document_decorations_enabled overridden && !(f.parses) = 2);
+  let reloaded = Ui_state.apply_configuration overridden Settings.default
+    |> Result.ok_or_failwith |> Host.follow f.host in
+  assert (Ui_state.document_decorations_enabled reloaded && !(f.parses) = 2)
 ;;
+
+module Reload_test = struct
+  open Async
+  module Expect_test_config = Async.Expect_test_config
+  module Settings = Cobalt_config_runtime.Settings
+
+  let%expect_test "frontend reload applies document decorations and CLI opt-in" =
+    let%bind () = Deferred.List.iter [false; true] ~how:`Sequential ~f:(fun cli ->
+      let f = fixture () in
+      let settings = ref { Settings.default with document_decorations = true } in
+      let configuration = Configuration_host.create ~load:(fun () -> return (Ok !settings)) () in
+      let controller = Ui_state.controller (ui "anchor\nbody") in
+      let handle = Bonsai_term_test.create_handle ~initial_dimensions:{ width = 100; height = 30 }
+        (Editor_view.app ~document_decorations:f.factory ~document_decorations_enabled:cli
+          ~configuration ~startup_configuration:(Ok (if cli then Settings.default else !settings))
+          ~bare:true controller ~exit:(fun () -> Bonsai_term.Effect.Ignore)) in
+      let wait predicate =
+        let rec loop () =
+          Bonsai_test.Handle.recompute_view handle;
+          if predicate () then return ()
+          else let%bind () = Clock_ns.after (Time_ns.Span.of_int_ms 2) in loop () in
+        match%map Clock_ns.with_timeout (Time_ns.Span.of_int_sec 10) (loop ()) with
+        | `Result () -> ()
+        | `Timeout -> failwith "document decoration configuration reload timed out" in
+      let chars string = String.iter string ~f:(fun char ->
+        Bonsai_term_test.send_event handle (Key_press { key = ASCII char; mods = [] })) in
+      let command title =
+        chars (" cc" ^ title);
+        Bonsai_term_test.send_event handle (Key_press { key = Enter; mods = [] }) in
+      let%bind () = wait (fun () -> !(f.parses) = 1) in
+      command "Toggle document decorations";
+      let%bind () = wait (fun () -> !(f.closes) = 1) in
+      settings := { Settings.default with document_decorations = not cli };
+      command "Reload configuration";
+      let%bind () = wait (fun () -> !(f.parses) = 2) in
+      if not cli then settings := Settings.default;
+      if not cli then command "Reload configuration";
+      let%bind () = if cli then return () else wait (fun () -> !(f.closes) = 2) in
+      chars " Q";
+      let%bind () = wait (fun () -> !(f.closes) = 2) in
+      Configuration_host.shutdown configuration) in
+    ignore ([%expect.output] : string);
+    print_endline "configured startup, palette toggle, reload and CLI override passed";
+    [%expect {| configured startup, palette toggle, reload and CLI override passed |}];
+    return ()
+  ;;
+end
 
 type callback_site = Create | Key | Decorate | Close [@@deriving equal]
 

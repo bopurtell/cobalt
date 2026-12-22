@@ -183,6 +183,7 @@ val jump_offset : t -> int -> t Or_error.t
 (** Relocate the editor cursor without dispatching a command or filesystem
     effect, and cancel any pending key sequence. See {!Cobalt_core.Editor.place_cursor}. *)
 val place_cursor : t -> int -> t Or_error.t
+val move_to_offset : t -> int -> t Or_error.t
 
 module For_testing : sig
   val has_live_highlight_provider : t -> bool

@@ -13,7 +13,7 @@ let cell_width = Cobalt_screen.Cell_map.width
 let%expect_test "server selection and document language ids" =
   List.iter
     [ "a.ml"; "a.mli"; "a.mll"; "a.mly"; "a.sv"; "a.svh"; "a.v"; "a.vh"
-    ; "a.rs"; "a.c"; "a.cpp"; "a.cc"; "a.cxx"; "a.C"; "a.h"; "a.hpp"; "a.txt"; "a.sv.bak"; "a.rs.bak"
+    ; "a.rs"; "a.c"; "a.cpp"; "a.cc"; "a.cxx"; "a.C"; "a.h"; "a.hpp"; "a.m"; "a.m.bak"; "a.txt"; "a.sv.bak"; "a.rs.bak"
     ]
     ~f:(fun path ->
       match Lsp_client.Config.for_path path with
@@ -38,6 +38,8 @@ let%expect_test "server selection and document language ids" =
     a.C: clangd (cpp)
     a.h: clangd (cpp)
     a.hpp: clangd (cpp)
+    a.m: matlab-language-server (matlab)
+    a.m.bak: none
     a.txt: none
     a.sv.bak: none
     a.rs.bak: none
@@ -90,7 +92,7 @@ let%expect_test "conversions: severities, one-line messages, columns per encodin
 let fake = lazy (Filename.concat (Core_unix.getcwd ()) "fake_lsp/fake_lsp.exe")
 
 let with_server_env f =
-  let keys = [ "HOME"; "PATH"; "SLANG_SERVER"; "RUST_ANALYZER" ] in
+  let keys = [ "HOME"; "PATH"; "SLANG_SERVER"; "RUST_ANALYZER"; "MATLAB_LANGUAGE_SERVER"; "MATLAB_INSTALL_PATH" ] in
   let saved = List.map keys ~f:(fun key -> key, Sys.getenv key) in
   Monitor.protect f ~finally:(fun () ->
     List.iter saved ~f:(fun (key, value) -> match value with
@@ -374,6 +376,31 @@ let%expect_test "slang root: nearest project config or git, then the file's dire
       <root>/loose
       |}];
     return ())
+;;
+
+let%expect_test "MATLAB discovery, install path and workspace roots" =
+  with_root (fun root -> with_server_env (fun () ->
+    Core_unix.unsetenv "MATLAB_LANGUAGE_SERVER";
+    Core_unix.unsetenv "MATLAB_INSTALL_PATH";
+    Core_unix.mkdir_p (Filename.concat root "repo/.git");
+    Core_unix.mkdir_p (Filename.concat root "repo/src");
+    Core_unix.mkdir_p (Filename.concat root "loose");
+    let select path = Lsp_client.Config.for_path path |> Option.value_exn in
+    let path = Filename.concat root "repo/src/a.m" in
+    let config = select path in
+    assert (String.equal config.prog "matlab-language-server");
+    assert ([%equal: string list] config.args ["--stdio"]);
+    assert (String.equal (Lsp_client.Config.root config path) (Filename.concat root "repo"));
+    let loose = Filename.concat root "loose/b.m" in
+    assert (String.equal (Lsp_client.Config.root (select loose) loose) (Filename.dirname loose));
+    Core_unix.putenv ~key:"MATLAB_LANGUAGE_SERVER" ~data:"/custom/matlab-language-server";
+    Core_unix.putenv ~key:"MATLAB_INSTALL_PATH" ~data:"/opt/MATLAB R2025a";
+    let config = select path in
+    assert (String.equal config.prog "/custom/matlab-language-server");
+    assert ([%equal: string list] config.args
+      ["--stdio"; "--matlabInstallPath"; "/opt/MATLAB R2025a"]);
+    [%expect {| |}];
+    return ()))
 ;;
 
 (* The log is written by the actual child, so these assertions count processes and

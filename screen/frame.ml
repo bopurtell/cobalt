@@ -262,7 +262,6 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
        && Cobalt_highlight.Snapshot.Key.revision key = Editor.revision editor
     then Some snapshot else None
   in
-  let line_count = Text_buffer.line_count text in
   let cursor_line = Editor.cursor_line editor in
   let geometry = Ui_state.geometry_in ~buffers_in_status ?split_tabs ui ~allocation ~reserve_status_row in
   let scroll = Ui_state.fitted_scroll_in ~buffers_in_status ?split_tabs ui ~allocation ~reserve_status_row in
@@ -391,17 +390,19 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
     | Some query when not (String.is_empty query) -> Some (query, false, Editor.Search_case.(match Editor.search_case editor with Sensitive -> true | Insensitive -> false | Smart -> String.exists query ~f:(fun c -> Char.(c >= 'A' && c <= 'Z'))), None)
     | Some _ | None -> Editor.search_state editor
   in
+  let visual_layout = Ui_state.visual_layout ui ~width:viewport.width in
+  let visual_count = Visual_layout.count visual_layout in
   let matches =
     match search with
     | None -> []
     | Some (query, _, _, _) when String.is_empty query -> []
     | Some (query, whole_word, case_sensitive, current) ->
-      if viewport.height <= 0 || viewport.width <= 0 || scroll.top >= line_count
+       if viewport.height <= 0 || viewport.width <= 0 || scroll.top >= visual_count
       then []
       else
-      let first = Text_buffer.line_start text scroll.top in
-      let last_line = Int.min (line_count - 1) (scroll.top + viewport.height - 1) in
-      let stop = Text_buffer.line_end text last_line in
+       let first = Visual_layout.byte_start visual_layout text scroll.top in
+       let last_row = Int.min (visual_count - 1) (scroll.top + viewport.height - 1) in
+       let stop = Visual_layout.byte_stop visual_layout text last_row in
       (* A multiline literal can begin above the viewport and still overlap it.
          Look back only far enough for such a match, aligned to UTF-8. *)
       let rec align at =
@@ -461,7 +462,7 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
   in
   (* Blank cells up to and including a point past the line's end, so it can be drawn:
      before anything is typed, [A] can aim past a short line's end. *)
-  let extend_to_point glyphs ~line_length ~total point =
+  let extend_to_point glyphs ~left ~line_length ~total point =
     match point with
     | Some col when col >= total ->
       let blank ~kind col width =
@@ -469,10 +470,10 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
       in
       Array.concat
         [ glyphs
-        ; (let first = Int.max total scroll.left in
-            let stop = Int.min col (scroll.left + viewport.width) in
+         ; (let first = Int.max total left in
+             let stop = Int.min col (left + viewport.width) in
             if stop > first then [| blank ~kind:Tab first (stop - first) |] else [||])
-        ; (if col >= scroll.left && col < scroll.left + viewport.width
+         ; (if col >= left && col < left + viewport.width
             then [| blank ~kind:Plain col 1 |] else [||])
         ]
     | Some _ | None -> glyphs
@@ -513,9 +514,13 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
     else if border && y = tile.y + tile.height - 1
     then [ Span.create Border ("╰" ^ rule inner ^ "╯") ~width:(inner + 2) ]
     else (
-      let line = scroll.top + (y - viewport.y) in
+      let visual_row = scroll.top + (y - viewport.y) in
+      let wrapped = Visual_layout.row visual_layout visual_row in
+      let line = Visual_layout.line visual_layout visual_row in
+      let left = Option.value_map wrapped ~default:scroll.left ~f:(fun row -> row.left) in
+      let final = Option.value_map wrapped ~default:true ~f:(fun row -> row.final) in
       let on_cursor_line = line = cursor_line in
-      let exists = line < line_count in
+      let exists = visual_row < visual_count in
       (* Styled as text, so the cursor line's highlight runs across it. *)
       let padding_spans =
         if padding = 0
@@ -528,6 +533,8 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
         then []
         else if not exists
         then [ Span.blank Gutter gutter.width ]
+        else if Option.exists wrapped ~f:(fun row -> row.continuation)
+        then [ Span.blank (if on_cursor_line then Gutter_cursor_line else Gutter) gutter.width ]
         else
           [ Span.create
                (if on_cursor_line then Gutter_cursor_line else Gutter)
@@ -559,14 +566,15 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
             Style.document ~current_line:on_cursor_line ~special:true ()
           in
           let line_start = Text_buffer.line_start text line in
-          let search_highlight = search_highlighter line_start in
+           let row_start = Visual_layout.byte_start visual_layout text visual_row in
+           let search_highlight = search_highlighter row_start in
           let layout = Text_buffer.line_layout text ~width:Cell_map.width line in
           let line_length = Cell_layout.Index.length layout in
           (* Reveal all presentation roles on the active source line. *)
           let decoration = if on_cursor_line then None else decorations in
           let syntax =
             Option.map highlights ~f:(fun snapshot ->
-              let lookup = Cobalt_highlight.Snapshot.lookup_from snapshot line_start in
+               let lookup = Cobalt_highlight.Snapshot.lookup_from snapshot row_start in
               fun (glyph : Cell_map.Glyph.t) ->
                 if glyph.pos >= line_length then Style.Syntax.Plain
                 else lookup (line_start + glyph.pos))
@@ -596,7 +604,11 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
                   | Some (Accent | Literal | Muted) | None -> None
                   | Some _ as role -> role)
           in
-          let glyphs = Cell_layout.Index.window layout ~left:scroll.left ~cols:viewport.width in
+           let glyphs =
+             match wrapped with
+             | Some row -> row.glyphs
+             | None -> Cell_layout.Index.window layout ~left ~cols:viewport.width
+           in
           let glyphs =
             match decoration with
             | None -> glyphs
@@ -612,15 +624,16 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
           in
           let point = List.Assoc.find insert_points line ~equal:Int.equal in
           let glyphs =
-            match point with
-            | None ->
+             match point with
+             | _ when not final -> glyphs
+             | None ->
               if snippet_highlight (line_start + line_length)
-              then extend_to_point glyphs ~line_length
+               then extend_to_point glyphs ~left ~line_length
                   ~total:(Cell_layout.Index.total_width layout)
                   (Some (Cell_layout.Index.total_width layout))
               else glyphs
             | Some (col, _) when Option.is_none (Cell_layout.Index.pos_of_column layout col) ->
-              extend_to_point glyphs ~line_length
+               extend_to_point glyphs ~left ~line_length
                 ~total:(Cell_layout.Index.total_width layout) (Some col)
             | Some _ -> glyphs
           in
@@ -638,7 +651,7 @@ let rec prepare_document ?highlights ?decorations ?allocation ?reserve_status_ro
               ?syntax
               ?decoration:decoration_style
              glyphs
-            ~left:scroll.left
+             ~left
             ~cols:viewport.width
              ~text:text_style
              ~special:special_style

@@ -10,6 +10,8 @@ let min_prefix_chars = ref 1
 let prefer_local_snippets = ref true
 let line_numbers = ref false
 let relative_line_numbers = ref false
+let soft_wrap = ref false
+let document_decorations = ref false
 let startup_workspace = ref false
 let startup_silver_overview = ref true
 let startup_layout = ref None
@@ -43,6 +45,8 @@ end
 module View = struct
   let set_line_numbers value = line_numbers := value
   let set_relative_line_numbers value = relative_line_numbers := value
+  let set_soft_wrap value = soft_wrap := value
+  let set_document_decorations value = document_decorations := value
   let set_startup_workspace value = startup_workspace := value
   let set_startup_silver_overview value = startup_silver_overview := value
   let set_startup_layout (value : [ `Default | `Silver ]) = startup_layout := Some value
@@ -185,7 +189,7 @@ let write_result path =
   let number n = line (string_of_int n) in
   let operations = List.rev !(Snippets.operations) in
   if List.length operations > 1000 then invalid_arg "snippets exceeds 1000 operations";
-  line "COBALT_SETTINGS_8";
+  line "COBALT_SETTINGS_10";
   List.iter (fun value -> line (string_of_bool value)) [!enabled; !ghost_preview];
   number !min_prefix_chars;
   List.iter (fun value -> line (string_of_bool value)) [!prefer_local_snippets; !line_numbers];
@@ -223,6 +227,8 @@ let write_result path =
     | None -> "none" | Some `Default -> "default" | Some `Silver -> "silver");
   line (string_of_bool !silver_auto_connect);
   line (string_of_bool !restore_session);
+  line (string_of_bool !soft_wrap);
+  line (string_of_bool !document_decorations);
   let channel = open_out_bin path in
   Fun.protect ~finally:(fun () -> close_out channel) (fun () ->
     output_string channel (Buffer.contents buffer))

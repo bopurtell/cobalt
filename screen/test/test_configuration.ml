@@ -157,6 +157,42 @@ let%test_unit "configured number switches survive reload in both presentation pr
         assert (String.equal (text t) "one\ntwo\nthree")))
 ;;
 
+let%test_unit "soft wrap configuration applies and reloads in both presentation profiles" =
+  List.iter [false; true] ~f:(fun bare ->
+    let t = Ui_state.create ~bare (Ui_state.controller (Helpers.ui "one\ntwo\nthree")) in
+    assert (not (Ui_state.soft_wrap t));
+    let t = apply t { Settings.default with soft_wrap = true } in
+    assert (Ui_state.soft_wrap t);
+    let t = press t " vr" in
+    assert (Ui_state.soft_wrap t);
+    let t = reload t |> fun t -> Ui_state.receive_configuration t ~generation:1 (Ok Settings.default) in
+    assert (not (Ui_state.soft_wrap t));
+    assert (String.equal (text t) "one\ntwo\nthree"))
+;;
+
+let%test_unit "document decorations configuration, palette toggle and CLI override reload" =
+  let t = Helpers.ui "keep" |> fun t -> Ui_state.with_document_decorations t ~available:true in
+  assert (not (Ui_state.document_decorations_enabled t));
+  let settings = { Settings.default with document_decorations = true } in
+  let t = apply t settings in
+  assert (Ui_state.document_decorations_enabled t);
+  let t = press t " ccview.toggle-document-decorations<CR>" in
+  assert (not (Ui_state.document_decorations_enabled t));
+  let t = reload t |> fun t -> Ui_state.receive_configuration t ~generation:1 (Error "invalid") in
+  assert (not (Ui_state.document_decorations_enabled t));
+  let t = reload t |> fun t -> Ui_state.receive_configuration t ~generation:2 (Ok settings) in
+  assert (Ui_state.document_decorations_enabled t);
+  let t = reload t |> fun t -> Ui_state.receive_configuration t ~generation:3 (Ok Settings.default) in
+  assert (not (Ui_state.document_decorations_enabled t));
+  let t = Ui_state.enable_document_decorations_override t in
+  let t = press t " ccview.toggle-document-decorations<CR>" in
+  assert (not (Ui_state.document_decorations_enabled t));
+  let t = reload t |> fun t -> Ui_state.receive_configuration t ~generation:4 (Ok Settings.default) in
+  assert (Ui_state.document_decorations_enabled t);
+  assert (Ui_state.document_decorations_available t);
+  assert (String.equal (text t) "keep")
+;;
+
 let%test_unit "explicit startup theme and apply override persist across reloads" =
   let chosen = List.nth_exn Theme.all 1 in
   let assembly = Ui_state.create ~theme:chosen (Ui_state.controller (Helpers.ui "")) in

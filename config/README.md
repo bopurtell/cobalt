@@ -17,6 +17,8 @@ module Settings : sig
     ; completion_colors : (string * string) list
     ; line_numbers : bool
     ; relative_line_numbers : bool
+    ; soft_wrap : bool
+    ; document_decorations : bool
     ; startup_workspace : bool
     ; startup_silver_overview : bool
     ; file_picker : File_picker.t
@@ -56,6 +58,8 @@ let () =
   Signature_help.set_enabled true;
   View.set_line_numbers false;
   View.set_relative_line_numbers false;
+  View.set_soft_wrap false;
+  View.set_document_decorations false;
   View.set_startup_workspace false;
   View.set_startup_silver_overview true;
   File_picker.set_include_ignored false;
@@ -77,6 +81,8 @@ end
 module View : sig
   val set_line_numbers : bool -> unit
   val set_relative_line_numbers : bool -> unit
+  val set_soft_wrap : bool -> unit
+  val set_document_decorations : bool -> unit
   val set_startup_workspace : bool -> unit
   val set_startup_silver_overview : bool -> unit
 end
@@ -184,7 +190,7 @@ details, not supported user API.
   and line numbers. Argument vectors are passed directly, without a shell.
 - Source and result reads are each capped at **1 MiB**; nonregular files are
   rejected. The helper bounds its entire encoded result to 1 MiB before writing,
-   and accepts at most **1000 snippet operations**. `COBALT_SETTINGS_7` uses newline
+   and accepts at most **1000 snippet operations**. `COBALT_SETTINGS_10` uses newline
   framing: magic; enabled; ghost; minimum prefix; prefer local; line numbers;
   hex theme; signature-help enabled; decimal operation count; then ordered operations. A `disable` tag
   is followed by hex ID. An `add` tag is followed by hex ID, hex prefix, decimal
@@ -195,6 +201,10 @@ details, not supported user API.
      count (maximum **11**) followed by that many hex role / hex color pairs.
       Version 7 appends the startup Workspace and Silver Overview booleans;
       versions 2–6 use the built-in startup layout defaults.
+      Version 8 appends the startup layout tag, Silver auto-connect and session
+      restore switches. Version 9 appends the soft-wrap boolean; versions 2–8
+      default it to false. Version 10 appends the document-decorations boolean;
+      versions 2–9 default it to false.
       Version 6 appends the file-picker include-ignored boolean, candidate limit,
      and path-byte limit (canonical positive decimals), after the relative-number
      switch. Versions 2–5 remain supported and use default file-picker settings.

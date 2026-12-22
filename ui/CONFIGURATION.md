@@ -8,6 +8,9 @@ notification containing the diagnostic. Existing controller and assembly options
 are retained. An explicit `theme` is passed as `theme_override` and retained by
 screen across reloads. The CLI parses `--theme` as an option, so omission does not
 override the configuration. `--list-themes` returns before `run` and never loads it.
+Document decorations follow the configured preference unless explicitly enabled
+with `--markdown`, which is retained as an opt-in override across reloads.
+The runtime palette toggle changes the active preference until the next reload.
 Standalone assembly also applies the startup Workspace and Silver Overview
 settings before the first draw, after validating the full snapshot. These two
 settings are not read by live reload. Bare takes precedence over startup Zen,
